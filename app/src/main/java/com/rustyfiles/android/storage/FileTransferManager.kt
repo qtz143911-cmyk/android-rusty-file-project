@@ -180,8 +180,10 @@ object FileTransferManager {
         val candidate = File(destDir, originalName)
         if (!candidate.exists()) return candidate
 
-        val stem = if (!isDir && originalName.contains('.')) originalName.substringBeforeLast('.') else originalName
-        val ext = if (!isDir && originalName.contains('.')) "." + originalName.substringAfterLast('.') else ""
+        val lastDot = originalName.lastIndexOf('.')
+        val hasExtension = !isDir && lastDot > 0
+        val stem = if (hasExtension) originalName.substring(0, lastDot) else originalName
+        val ext = if (hasExtension) originalName.substring(lastDot) else ""
         var index = 1
         while (index < 10_000) {
             val next = File(destDir, "$stem ($index)$ext")

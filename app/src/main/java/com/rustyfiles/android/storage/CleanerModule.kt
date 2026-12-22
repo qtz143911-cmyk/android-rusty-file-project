@@ -35,6 +35,7 @@ object CleanerModule {
         val tempFiles = mutableListOf<File>()
         val zeroByteFiles = mutableListOf<File>()
         val emptyFolders = mutableListOf<File>()
+        val visitedDirs = HashSet<String>()
         var tempBytes = 0L
         var visited = 0
 
@@ -43,6 +44,8 @@ object CleanerModule {
             // Skip protected Android system folders to stay safe
             val abs = dir.absolutePath
             if (abs.contains("/Android/data") || abs.contains("/Android/obb")) return
+            val canon = try { dir.canonicalPath } catch (_: Exception) { abs }
+            if (!visitedDirs.add(canon)) return
 
             val children = dir.listFiles() ?: return
             if (children.isEmpty() && depth > 0) {

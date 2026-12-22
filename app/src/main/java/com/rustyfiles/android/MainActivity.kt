@@ -18,9 +18,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,22 +87,38 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
+import com.rustyfiles.android.network.FerryManager
+import com.rustyfiles.android.network.HyperDownloadManager
 import com.rustyfiles.android.storage.CleanerModule
 import com.rustyfiles.android.storage.CleanerScanResult
 import com.rustyfiles.android.storage.DirectoryAnalysis
+import com.rustyfiles.android.storage.FileColorTag
 import com.rustyfiles.android.storage.FileTransferManager
+import com.rustyfiles.android.storage.RecycleBinManager
 import com.rustyfiles.android.storage.StorageAnalyzer
 import com.rustyfiles.android.storage.StorageVolumeInfo
 import com.rustyfiles.android.storage.StorageVolumes
+import com.rustyfiles.android.storage.TagsAndPinsStore
 import com.rustyfiles.android.storage.TransferClipboard
 import com.rustyfiles.android.storage.TransferMode
 import com.rustyfiles.android.storage.TransferProgress
+import com.rustyfiles.android.storage.TrashEntry
 import com.rustyfiles.android.storage.VolumeAnalysis
 import com.rustyfiles.android.storage.VolumeKind
 import com.rustyfiles.android.ui.AppCardRadius
+import com.rustyfiles.android.ui.BrowserTab
+import com.rustyfiles.android.ui.FerrySettingsDialogContent
 import com.rustyfiles.android.ui.FileBadgeIcon
+import com.rustyfiles.android.ui.FileThumbnailOrBadge
 import com.rustyfiles.android.ui.FolderColorOptions
 import com.rustyfiles.android.ui.FolderGlyph
+import com.rustyfiles.android.ui.FolderTabBar
+import com.rustyfiles.android.ui.HyperDownloadDialogContent
+import com.rustyfiles.android.ui.ImageThumbnailCache
+import com.rustyfiles.android.ui.MobileFeatureStrip
+import com.rustyfiles.android.ui.RecycleBinDialogContent
+import com.rustyfiles.android.ui.RustAmber
 import com.rustyfiles.android.ui.RustOrange
 import com.rustyfiles.android.ui.RustyFilesTheme
 import com.rustyfiles.android.ui.SearchGlyph
@@ -109,7 +127,10 @@ import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
 import com.rustyfiles.android.ui.folderColorById
+import com.rustyfiles.android.utils.FileHashes
 import com.rustyfiles.android.utils.FileOpener
+import com.rustyfiles.android.utils.HashCalculator
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -185,9 +206,14 @@ private fun RustyFilesScreen(
     var granted by remember(resumeTick) { mutableStateOf(hasPermission()) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // Discover Internal (System) Storage + External SD Card / USB volumes
-    val volumes = remember(granted, resumeTick, refreshTick) {
-        if (granted) StorageVolumes.listVolumes(context) else emptyList()
+    // Discover Internal (System) Storage + External SD Card / USB volumes off the UI thread
+    var volumes by remember { mutableStateOf<List<StorageVolumeInfo>>(emptyList()) }
+    LaunchedEffect(granted, resumeTick, refreshTick) {
+        volumes = if (granted) {
+            withContext(Dispatchers.IO) { StorageVolumes.listVolumes(context) }
+        } else {
+            emptyList()
+        }
     }
     var activeVolumePath by remember { mutableStateOf(fallbackRoot) }
     val activeVolume = remember(volumes, activeVolumePath) {
@@ -196,6 +222,38 @@ private fun RustyFilesScreen(
     val activeRootPath = activeVolume?.rootPath ?: fallbackRoot
 
     var currentPath by remember { mutableStateOf(fallbackRoot) }
+    var tabs by remember { mutableStateOf(listOf(BrowserTab(id = "tab_0", path = fallbackRoot))) }
+    var activeTabId by remember { mutableStateOf("tab_0") }
+
+    // Keep the active tab's path in sync with currentPath
+    LaunchedEffect(currentPath, activeTabId) {
+        tabs = tabs.map { if (it.id == activeTabId) it.copy(path = currentPath) else it }
+    }
+
+    // Initialize Ferry & HyperDownload services once
+    LaunchedEffect(Unit) {
+        FerryManager.init(context)
+        HyperDownloadManager.init(context)
+    }
+    val ferryEnabled by FerryManager.enabled.collectAsState()
+    val ferryIncoming by FerryManager.incomingRequest.collectAsState()
+    val downloadTasks by HyperDownloadManager.tasks.collectAsState()
+
+    var fileTags by remember { mutableStateOf(TagsAndPinsStore.loadTags(context)) }
+    var pinnedPaths by remember { mutableStateOf(TagsAndPinsStore.loadPins(context)) }
+    var activeTagFilter by remember { mutableStateOf<FileColorTag?>(null) }
+    var trashEntries by remember { mutableStateOf<List<TrashEntry>>(emptyList()) }
+    LaunchedEffect(granted, refreshTick) {
+        if (granted) {
+            trashEntries = withContext(Dispatchers.IO) { RecycleBinManager.listEntries(context) }
+        }
+    }
+
+    var showFerryDialog by remember { mutableStateOf(false) }
+    var ferrySendTarget by remember { mutableStateOf<File?>(null) }
+    var showHyperDownload by remember { mutableStateOf(false) }
+    var showRecycleBin by remember { mutableStateOf(false) }
+
     var showHidden by remember { mutableStateOf(false) }
     var sortAsc by remember { mutableStateOf(true) }
     var sortMode by remember { mutableStateOf(SortMode.NAME) }
@@ -433,6 +491,58 @@ private fun RustyFilesScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
+                // Multi-folder Tab Bar modeled after RustyFiles desktop tabs
+                FolderTabBar(
+                    tabs = tabs,
+                    activeTabId = activeTabId,
+                    onSelectTab = { tab ->
+                        activeTabId = tab.id
+                        currentPath = tab.path
+                        query = ""
+                        deepSearch = false
+                    },
+                    onCloseTab = { tab ->
+                        if (tabs.size > 1) {
+                            val remaining = tabs.filterNot { it.id == tab.id }
+                            tabs = remaining
+                            if (activeTabId == tab.id) {
+                                activeTabId = remaining.last().id
+                                currentPath = remaining.last().path
+                            }
+                        }
+                    },
+                    onAddTab = {
+                        val newId = "tab_${UUID.randomUUID().toString().take(6)}"
+                        tabs = tabs + BrowserTab(id = newId, path = activeRootPath)
+                        activeTabId = newId
+                        currentPath = activeRootPath
+                        query = ""
+                        deepSearch = false
+                    },
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                )
+
+                // Quick mobile access strip: Ferry, HyperDownload, Recycle Bin & 7 Color Tags
+                MobileFeatureStrip(
+                    activeTagFilter = activeTagFilter,
+                    trashCount = trashEntries.size,
+                    ferryOn = ferryEnabled,
+                    downloadCount = downloadTasks.size,
+                    onOpenFerry = {
+                        ferrySendTarget = null
+                        showFerryDialog = true
+                    },
+                    onOpenDownloads = { showHyperDownload = true },
+                    onOpenRecycleBin = {
+                        scope.launch {
+                            trashEntries = withContext(Dispatchers.IO) { RecycleBinManager.listEntries(context) }
+                            showRecycleBin = true
+                        }
+                    },
+                    onSelectTagFilter = { activeTagFilter = it },
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
+                )
+
                 // Storage Volume Switcher (Internal Storage + External SD Card / USB)
                 if (volumes.isNotEmpty() && query.isBlank()) {
                     StorageVolumeSwitcher(
@@ -445,6 +555,31 @@ private fun RustyFilesScreen(
                             deepSearch = false
                         }
                     )
+                }
+
+                // Pinned favorite folders strip
+                if (pinnedPaths.isNotEmpty() && query.isBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        pinnedPaths.forEach { pinPath ->
+                            val pinName = File(pinPath).name.ifBlank { "Root" }
+                            FilterChip(
+                                selected = currentPath == pinPath,
+                                onClick = {
+                                    currentPath = pinPath
+                                    query = ""
+                                    deepSearch = false
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                label = { Text("★ $pinName", fontSize = 11.sp) }
+                            )
+                        }
+                    }
                 }
 
                 // Quick shortcuts when at root & not searching
@@ -534,8 +669,15 @@ private fun RustyFilesScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
 
-                if (!loading && rows.isEmpty()) {
-                    EmptyFolderState(query = query)
+                val displayRows = remember(rows, activeTagFilter, fileTags, currentPath) {
+                    if (activeTagFilter == null) rows
+                    else rows.filter { item ->
+                        fileTags[File(currentPath, item.name).absolutePath] == activeTagFilter
+                    }
+                }
+
+                if (!loading && displayRows.isEmpty()) {
+                    EmptyFolderState(query = if (activeTagFilter != null) "tag:${activeTagFilter!!.label}" else query)
                 } else if (gridView) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 112.dp),
@@ -544,13 +686,16 @@ private fun RustyFilesScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
+                        items(displayRows, key = { "${it.isDir}:${it.name}" }) { item ->
+                            val itemPath = File(currentPath, item.name).absolutePath
                             FileGridCard(
                                 item = item,
+                                fullPath = itemPath,
+                                tag = fileTags[itemPath],
                                 folderTint = activeFolderColor,
                                 onClick = {
                                     if (item.isDir) {
-                                        currentPath = File(currentPath, item.name).absolutePath
+                                        currentPath = itemPath
                                         query = ""
                                         deepSearch = false
                                     } else {
@@ -567,13 +712,16 @@ private fun RustyFilesScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
+                        items(displayRows, key = { "${it.isDir}:${it.name}" }) { item ->
+                            val itemPath = File(currentPath, item.name).absolutePath
                             FileListCard(
                                 item = item,
+                                fullPath = itemPath,
+                                tag = fileTags[itemPath],
                                 folderTint = activeFolderColor,
                                 onClick = {
                                     if (item.isDir) {
-                                        currentPath = File(currentPath, item.name).absolutePath
+                                        currentPath = itemPath
                                         query = ""
                                         deepSearch = false
                                     } else {
@@ -589,11 +737,25 @@ private fun RustyFilesScreen(
         }
     }
 
-    // Item details + Copy / Cut / Browse Archive bottom sheet
+    // Item details + Inspector (Thumbnail, Color Tags, Hash, Ferry, Recycle Bin)
     selectedItem?.let { item ->
         val fullPath = File(currentPath, item.name).absolutePath
         val isArch = remember(fullPath, item.isDir) { !item.isDir && bridge.isArchive(fullPath) }
+        val isImage = remember(item.isDir, item.ext) { ImageThumbnailCache.isSupportedImage(item.isDir, item.ext) }
+        var imageDims by remember(fullPath) { mutableStateOf<String?>(null) }
+        var hashResult by remember(fullPath) { mutableStateOf<FileHashes?>(null) }
+        var hashing by remember(fullPath) { mutableStateOf(false) }
+        val currentTag = fileTags[fullPath]
+        val isPinned = pinnedPaths.contains(fullPath)
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+        LaunchedEffect(fullPath, isImage) {
+            if (isImage) {
+                imageDims = withContext(Dispatchers.IO) {
+                    try { ImageThumbnailCache.readImageDimensions(fullPath) } catch (_: Exception) { null }
+                }
+            }
+        }
 
         ModalBottomSheet(
             onDismissRequest = { selectedItem = null },
@@ -603,6 +765,7 @@ private fun RustyFilesScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -611,7 +774,14 @@ private fun RustyFilesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    FileBadgeIcon(isDir = item.isDir, ext = item.ext, size = 52.dp)
+                    FileThumbnailOrBadge(
+                        path = fullPath,
+                        isDir = item.isDir,
+                        ext = item.ext,
+                        size = 64.dp,
+                        folderTint = activeFolderColor,
+                        decodePx = 320
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.name,
@@ -628,6 +798,34 @@ private fun RustyFilesScreen(
                     }
                 }
 
+                // Color Tag picker (Red, Orange, Yellow, Green, Blue, Purple, Gray)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Tag:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FileColorTag.entries.forEach { tag ->
+                        val active = currentTag == tag
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(tag.color.copy(alpha = if (active) 1f else 0.35f))
+                                .border(
+                                    width = if (active) 2.dp else 1.dp,
+                                    color = if (active) Color.White else tag.color,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    fileTags = TagsAndPinsStore.saveTag(context, fullPath, if (active) null else tag)
+                                }
+                        )
+                    }
+                }
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 DetailRow("Storage", activeVolume?.label ?: "Storage")
@@ -635,8 +833,107 @@ private fun RustyFilesScreen(
                 if (!item.isDir) {
                     DetailRow("Size", "${formatSize(item.size)} (${item.size} bytes)")
                 }
+                if (imageDims != null) {
+                    DetailRow("Dimensions", imageDims!!)
+                }
                 DetailRow("Modified", formatDate(item.modifiedMs))
                 DetailRow("Hidden", if (item.isHidden) "Yes" else "No")
+
+                // Calculate Hash (MD5, SHA-1, SHA-256) matching RustyFiles Inspector
+                if (!item.isDir) {
+                    if (hashResult != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Checksums", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SkyAccent)
+                            Text("MD5: ${hashResult!!.md5}", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("SHA-1: ${hashResult!!.sha1}", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("SHA-256: ${hashResult!!.sha256}", fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            enabled = !hashing,
+                            onClick = {
+                                hashing = true
+                                scope.launch {
+                                    val res = withContext(Dispatchers.IO) {
+                                        runCatching { HashCalculator.compute(File(fullPath)) }
+                                    }
+                                    hashing = false
+                                    res.onSuccess { hashResult = it }
+                                        .onFailure { Toast.makeText(context, it.message ?: "Hash failed", Toast.LENGTH_SHORT).show() }
+                                }
+                            }
+                        ) {
+                            Text(if (hashing) "Calculating hashes…" else "Calculate hash (MD5, SHA-1, SHA-256)")
+                        }
+                    }
+                }
+
+                // Send with Ferry & Pin/Recycle Bin quick actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (item.isDir) {
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                pinnedPaths = TagsAndPinsStore.togglePin(context, fullPath)
+                                Toast.makeText(
+                                    context,
+                                    if (pinnedPaths.contains(fullPath)) "Pinned ${item.name}" else "Unpinned ${item.name}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        ) {
+                            Text(if (isPinned) "Unpin" else "Pin Folder")
+                        }
+                    } else {
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RustOrange),
+                            onClick = {
+                                ferrySendTarget = File(fullPath)
+                                selectedItem = null
+                                showFerryDialog = true
+                            }
+                        ) {
+                            Text("Send with Ferry", maxLines = 1, fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        onClick = {
+                            val targetFile = File(fullPath)
+                            selectedItem = null
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching { RecycleBinManager.moveToTrash(context, targetFile) }
+                                }
+                                res.onSuccess {
+                                    trashEntries = withContext(Dispatchers.IO) { RecycleBinManager.listEntries(context) }
+                                    refreshTick++
+                                    Toast.makeText(context, "Moved to Recycle Bin: ${item.name}", Toast.LENGTH_SHORT).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Trash failed", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    ) {
+                        Text("Recycle Bin", maxLines = 1, color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                }
 
                 // Copy & Cut buttons (cross-storage ready)
                 Row(
@@ -1450,6 +1747,40 @@ private fun RustyFilesScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     Text(
+                        "Features & Add-ons",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                showSettings = false
+                                ferrySendTarget = null
+                                showFerryDialog = true
+                            }
+                        ) {
+                            Text("Ferry", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                showSettings = false
+                                showHyperDownload = true
+                            }
+                        ) {
+                            Text("HyperDownload", fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Text(
                         "Developer Options",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
@@ -1493,6 +1824,123 @@ private fun RustyFilesScreen(
             confirmButton = {
                 TextButton(onClick = { showSettings = false }) { Text("Done") }
             }
+        )
+    }
+
+    // Ferry (LAN P2P Sharing) Dialog
+    if (showFerryDialog) {
+        AlertDialog(
+            onDismissRequest = { showFerryDialog = false },
+            title = { Text("Ferry • Local Sharing") },
+            text = {
+                FerrySettingsDialogContent(
+                    sendTarget = ferrySendTarget,
+                    onClose = {
+                        showFerryDialog = false
+                        ferrySendTarget = null
+                    }
+                )
+            },
+            confirmButton = {}
+        )
+    }
+
+    // Incoming Ferry Transfer Request Dialog
+    ferryIncoming?.let { req ->
+        AlertDialog(
+            onDismissRequest = { FerryManager.respondIncoming(false) },
+            title = { Text("Incoming Ferry Transfer") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${req.senderName} wants to send you:")
+                    Text(req.fileName, fontWeight = FontWeight.Bold, color = RustAmber)
+                    Text("Size: ${formatSize(req.sizeBytes)}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Saved to Downloads/Ferry after SHA-256 verification.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = RustOrange),
+                    onClick = { FerryManager.respondIncoming(true) }
+                ) {
+                    Text("Accept")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { FerryManager.respondIncoming(false) }) {
+                    Text("Decline")
+                }
+            }
+        )
+    }
+
+    // HyperDownload Manager Dialog (Settings -> Add-ons -> HyperDownload)
+    if (showHyperDownload) {
+        AlertDialog(
+            onDismissRequest = { showHyperDownload = false },
+            title = { Text("HyperDownload Manager") },
+            text = {
+                HyperDownloadDialogContent(
+                    onOpenDownloadsFolder = {
+                        val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        dlDir.mkdirs()
+                        currentPath = dlDir.absolutePath
+                        query = ""
+                        deepSearch = false
+                        showHyperDownload = false
+                        refreshTick++
+                    },
+                    onClose = { showHyperDownload = false }
+                )
+            },
+            confirmButton = {}
+        )
+    }
+
+    // Recycle Bin Dialog
+    if (showRecycleBin) {
+        AlertDialog(
+            onDismissRequest = { showRecycleBin = false },
+            title = { Text("Recycle Bin (${trashEntries.size})") },
+            text = {
+                RecycleBinDialogContent(
+                    entries = trashEntries,
+                    onRestore = { entry ->
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { RecycleBinManager.restore(context, entry) }
+                            }
+                            res.onSuccess {
+                                trashEntries = withContext(Dispatchers.IO) { RecycleBinManager.listEntries(context) }
+                                refreshTick++
+                                Toast.makeText(context, "Restored ${entry.name}", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Restore failed", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    onDeleteForever = { entry ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) { RecycleBinManager.deletePermanently(context, entry) }
+                            trashEntries = withContext(Dispatchers.IO) { RecycleBinManager.listEntries(context) }
+                            Toast.makeText(context, "Deleted ${entry.name}", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onEmptyBin = {
+                        scope.launch {
+                            val count = withContext(Dispatchers.IO) { RecycleBinManager.emptyBin(context) }
+                            trashEntries = emptyList()
+                            Toast.makeText(context, "Emptied $count items", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onClose = { showRecycleBin = false }
+                )
+            },
+            confirmButton = {}
         )
     }
 
@@ -1850,9 +2298,12 @@ private fun DialogActionRow(
 
 private fun deletePermanentlyNoResidue(context: Context, target: File): Int {
     val deletedPaths = mutableListOf<String>()
+    val visited = HashSet<String>()
     var count = 0
 
     fun removeRec(file: File): Boolean {
+        val canon = try { file.canonicalPath } catch (_: Exception) { file.absolutePath }
+        if (!visited.add(canon)) return false
         if (file.isDirectory) {
             file.listFiles()?.forEach { child ->
                 removeRec(child)
@@ -2447,6 +2898,8 @@ private fun SearchBarBox(
 @Composable
 private fun FileListCard(
     item: FileRow,
+    fullPath: String,
+    tag: FileColorTag?,
     folderTint: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -2467,15 +2920,34 @@ private fun FileListCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            FileBadgeIcon(isDir = item.isDir, ext = item.ext, size = 44.dp, folderTint = folderTint)
+            FileThumbnailOrBadge(
+                path = fullPath,
+                isDir = item.isDir,
+                ext = item.ext,
+                size = 44.dp,
+                folderTint = folderTint
+            )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (item.isDir) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (tag != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(tag.color)
+                        )
+                    }
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (item.isDir) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = buildString {
@@ -2505,6 +2977,8 @@ private fun FileListCard(
 @Composable
 private fun FileGridCard(
     item: FileRow,
+    fullPath: String,
+    tag: FileColorTag?,
     folderTint: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -2513,8 +2987,8 @@ private fun FileGridCard(
         if (item.isDir) {
             append("Folder")
         } else {
-            val tag = item.ext.uppercase().ifEmpty { categorizeFile(false, item.ext).label }
-            append(tag)
+            val extLabel = item.ext.uppercase().ifEmpty { categorizeFile(false, item.ext).label }
+            append(extLabel)
             append(" · ")
             append(formatSize(item.size))
         }
@@ -2531,35 +3005,54 @@ private fun FileGridCard(
             .clip(RoundedCornerShape(AppCardRadius))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(AppCardRadius),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, tag?.color?.copy(alpha = 0.6f) ?: MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            FileBadgeIcon(isDir = item.isDir, ext = item.ext, size = 56.dp, folderTint = folderTint)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (item.isDir) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = detailText,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                lineHeight = 14.sp
-            )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (tag != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(tag.color)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                FileThumbnailOrBadge(
+                    path = fullPath,
+                    isDir = item.isDir,
+                    ext = item.ext,
+                    size = 64.dp,
+                    folderTint = folderTint,
+                    decodePx = 280
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (item.isDir) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = detailText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    lineHeight = 14.sp
+                )
+            }
         }
     }
 }
