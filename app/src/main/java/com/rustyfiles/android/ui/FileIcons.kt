@@ -96,62 +96,132 @@ fun FileBadgeIcon(
 }
 
 /**
- * Upgraded dual-tone layered folder icon with soft top highlight & inner tab depth.
+ * Translucent glass layered folder icon matching the reference design:
+ * curved top-left tab, two tilted white paper sheets peeking inside, and a frosted
+ * front pocket shaded using monochrome light/dark tones of the single vibrant color.
  */
 @Composable
 fun FolderGlyph(
     tint: Color,
     size: Dp = 26.dp,
-    secondaryTint: Color = RustAmber,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
 
-        // Dual-tone back flap transitioning from primary tint into complementary accent
+        // Monochrome tonal shades derived from the single vibrant folder color
+        val brightTop = Color(
+            red = (tint.red + 0.34f).coerceAtMost(1f),
+            green = (tint.green + 0.34f).coerceAtMost(1f),
+            blue = (tint.blue + 0.34f).coerceAtMost(1f),
+            alpha = 0.88f
+        )
+        val deepBase = Color(
+            red = (tint.red * 0.62f).coerceIn(0f, 1f),
+            green = (tint.green * 0.62f).coerceIn(0f, 1f),
+            blue = (tint.blue * 0.72f).coerceIn(0f, 1f),
+            alpha = 0.96f
+        )
+        val tabTop = Color(
+            red = (tint.red + 0.28f).coerceAtMost(1f),
+            green = (tint.green + 0.28f).coerceAtMost(1f),
+            blue = (tint.blue + 0.28f).coerceAtMost(1f),
+            alpha = 0.95f
+        )
+
+        // 1. Rounded back folder shell with smooth curved top-left tab
         val backPath = Path().apply {
-            moveTo(w * 0.06f, h * 0.20f)
-            lineTo(w * 0.40f, h * 0.20f)
-            lineTo(w * 0.50f, h * 0.32f)
-            lineTo(w * 0.94f, h * 0.32f)
-            lineTo(w * 0.94f, h * 0.84f)
-            lineTo(w * 0.06f, h * 0.84f)
+            val r = w * 0.14f
+            moveTo(w * 0.08f, h * 0.22f)
+            quadraticTo(w * 0.08f, h * 0.08f, w * 0.22f, h * 0.08f)
+            lineTo(w * 0.38f, h * 0.08f)
+            cubicTo(w * 0.45f, h * 0.08f, w * 0.47f, h * 0.16f, w * 0.54f, h * 0.16f)
+            lineTo(w * 0.78f, h * 0.16f)
+            quadraticTo(w * 0.92f, h * 0.16f, w * 0.92f, h * 0.30f)
+            lineTo(w * 0.92f, h * 0.80f)
+            quadraticTo(w * 0.92f, h * 0.94f, w * 0.92f - r, h * 0.94f)
+            lineTo(w * 0.08f + r, h * 0.94f)
+            quadraticTo(w * 0.08f, h * 0.94f, w * 0.08f, h * 0.80f)
             close()
         }
         drawPath(
             path = backPath,
-            brush = Brush.linearGradient(
-                colors = listOf(secondaryTint.copy(alpha = 0.85f), tint.copy(alpha = 0.72f))
+            brush = Brush.verticalGradient(
+                colors = listOf(tabTop, deepBase),
+                startY = h * 0.08f,
+                endY = h * 0.94f
             )
         )
 
-        // Subtle inner highlight slip
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.78f),
-            topLeft = Offset(w * 0.14f, h * 0.36f),
-            size = Size(w * 0.72f, h * 0.14f),
-            cornerRadius = CornerRadius(w * 0.05f, w * 0.05f)
+        // 2. Back tilted white document sheet (tilted slightly clockwise)
+        val sheet1 = Path().apply {
+            moveTo(w * 0.20f, h * 0.18f)
+            lineTo(w * 0.82f, h * 0.23f)
+            quadraticTo(w * 0.86f, h * 0.235f, w * 0.86f, h * 0.29f)
+            lineTo(w * 0.80f, h * 0.83f)
+            quadraticTo(w * 0.79f, h * 0.87f, w * 0.74f, h * 0.86f)
+            lineTo(w * 0.14f, h * 0.78f)
+            quadraticTo(w * 0.11f, h * 0.77f, w * 0.12f, h * 0.72f)
+            lineTo(w * 0.16f, h * 0.22f)
+            quadraticTo(w * 0.165f, h * 0.18f, w * 0.20f, h * 0.18f)
+            close()
+        }
+        drawPath(
+            path = sheet1,
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFFFFFF).copy(alpha = 0.88f), Color(0xFFE2E8F0).copy(alpha = 0.72f)),
+                startY = h * 0.18f,
+                endY = h * 0.84f
+            )
         )
 
-        // Dual-tone front rounded body blending tint -> secondaryTint
+        // 3. Front tilted white document sheet (tilted slightly counter-clockwise)
+        val sheet2 = Path().apply {
+            moveTo(w * 0.16f, h * 0.25f)
+            lineTo(w * 0.76f, h * 0.21f)
+            quadraticTo(w * 0.80f, h * 0.21f, w * 0.81f, h * 0.26f)
+            lineTo(w * 0.84f, h * 0.78f)
+            quadraticTo(w * 0.84f, h * 0.83f, w * 0.79f, h * 0.84f)
+            lineTo(w * 0.22f, h * 0.87f)
+            quadraticTo(w * 0.18f, h * 0.87f, w * 0.17f, h * 0.82f)
+            lineTo(w * 0.14f, h * 0.30f)
+            quadraticTo(w * 0.14f, h * 0.26f, w * 0.16f, h * 0.25f)
+            close()
+        }
+        drawPath(
+            path = sheet2,
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFFFFFF).copy(alpha = 0.94f), Color(0xFFDBEAFE).copy(alpha = 0.80f)),
+                startY = h * 0.21f,
+                endY = h * 0.87f
+            )
+        )
+
+        // 4. Translucent frosted glass front pocket
+        val pocketCorner = CornerRadius(w * 0.14f, w * 0.14f)
         drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(tint.copy(alpha = 1f), secondaryTint.copy(alpha = 0.88f)),
-                start = Offset(0f, h * 0.40f),
-                end = Offset(w, h * 0.88f)
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    brightTop.copy(alpha = 0.74f),
+                    tint.copy(alpha = 0.80f),
+                    deepBase.copy(alpha = 0.92f)
+                ),
+                startY = h * 0.30f,
+                endY = h * 0.94f
             ),
-            topLeft = Offset(w * 0.04f, h * 0.40f),
-            size = Size(w * 0.92f, h * 0.46f),
-            cornerRadius = CornerRadius(w * 0.12f, w * 0.12f)
+            topLeft = Offset(w * 0.08f, h * 0.30f),
+            size = Size(w * 0.84f, h * 0.64f),
+            cornerRadius = pocketCorner
         )
 
-        // Top glossy rim sheen
-        drawLine(
-            color = Color.White.copy(alpha = 0.46f),
-            start = Offset(w * 0.14f, h * 0.45f),
-            end = Offset(w * 0.86f, h * 0.45f),
-            strokeWidth = h * 0.032f
+        // 5. Crisp translucent glass rim highlight stroke
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.34f),
+            topLeft = Offset(w * 0.08f, h * 0.30f),
+            size = Size(w * 0.84f, h * 0.64f),
+            cornerRadius = pocketCorner,
+            style = Stroke(width = (w * 0.022f).coerceAtLeast(1f))
         )
     }
 }

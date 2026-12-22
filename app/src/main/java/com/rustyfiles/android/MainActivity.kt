@@ -14,7 +14,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,6 +34,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,6 +73,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +82,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +92,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -261,8 +276,11 @@ private fun RustyFilesScreen(
 
     // Persisted folder icon color (8 options)
     val prefs = remember { context.getSharedPreferences("rustyfiles_prefs", Context.MODE_PRIVATE) }
-    var folderColorId by remember { mutableStateOf(prefs.getString("folder_color", "sky") ?: "sky") }
+    var folderColorId by remember { mutableStateOf(prefs.getString("folder_color", "blue") ?: "blue") }
     val activeFolderColor = remember(folderColorId) { folderColorById(folderColorId) }
+    var folderIconSizeDp by remember {
+        mutableFloatStateOf(prefs.getFloat("folder_icon_size", 44f).coerceIn(32f, 72f))
+    }
 
     // Settings/Developer dialog, Cleaner & Storage Analysis dialog state
     var showSettings by remember { mutableStateOf(false) }
@@ -669,59 +687,76 @@ private fun RustyFilesScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
 
-                if (!loading && rows.isEmpty()) {
-                    EmptyFolderState(query = query)
-                } else if (gridView) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(5),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
-                            val itemPath = File(currentPath, item.name).absolutePath
-                            FileGridCard(
-                                item = item,
-                                fullPath = itemPath,
-                                folderTint = activeFolderColor,
-                                isDarkTheme = isDarkTheme,
-                                onClick = {
-                                    if (item.isDir) {
-                                        currentPath = itemPath
-                                        query = ""
-                                        deepSearch = false
-                                    } else {
-                                        selectedItem = item
-                                    }
-                                },
-                                onLongClick = { longPressedItem = item }
-                            )
+                AnimatedContent(
+                    targetState = Triple(currentPath, gridView, (!loading && rows.isEmpty())),
+                    transitionSpec = {
+                        (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)))
+                            .togetherWith(fadeOut(tween(150)))
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    label = "browser_content_transition"
+                ) { (_, isGrid, isEmpty) ->
+                    if (isEmpty) {
+                        EmptyFolderState(query = query)
+                    } else if (isGrid) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val cellMinWidth = (folderIconSizeDp + 22f).coerceAtLeast(56f)
+                            val cols = ((maxWidth.value - 12f) / cellMinWidth).toInt().coerceIn(3, 6)
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(cols),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
+                                    val itemPath = File(currentPath, item.name).absolutePath
+                                    FileGridCard(
+                                        item = item,
+                                        fullPath = itemPath,
+                                        folderTint = activeFolderColor,
+                                        iconSizeDp = folderIconSizeDp,
+                                        modifier = Modifier.animateItem(),
+                                        onClick = {
+                                            if (item.isDir) {
+                                                currentPath = itemPath
+                                                query = ""
+                                                deepSearch = false
+                                            } else {
+                                                selectedItem = item
+                                            }
+                                        },
+                                        onLongClick = { longPressedItem = item }
+                                    )
+                                }
+                            }
                         }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
-                            val itemPath = File(currentPath, item.name).absolutePath
-                            FileListCard(
-                                item = item,
-                                fullPath = itemPath,
-                                folderTint = activeFolderColor,
-                                onClick = {
-                                    if (item.isDir) {
-                                        currentPath = itemPath
-                                        query = ""
-                                        deepSearch = false
-                                    } else {
-                                        selectedItem = item
-                                    }
-                                },
-                                onLongClick = { longPressedItem = item }
-                            )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
+                                val itemPath = File(currentPath, item.name).absolutePath
+                                FileListCard(
+                                    item = item,
+                                    fullPath = itemPath,
+                                    folderTint = activeFolderColor,
+                                    iconSizeDp = (folderIconSizeDp * 0.78f).coerceIn(28f, 52f),
+                                    modifier = Modifier.animateItem(),
+                                    onClick = {
+                                        if (item.isDir) {
+                                            currentPath = itemPath
+                                            query = ""
+                                            deepSearch = false
+                                        } else {
+                                            selectedItem = item
+                                        }
+                                    },
+                                    onLongClick = { longPressedItem = item }
+                                )
+                            }
                         }
                     }
                 }
@@ -1687,6 +1722,66 @@ private fun RustyFilesScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                    // Folder Size Ruler Adjuster with live preview
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Folder Size Ruler",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            "${folderIconSizeDp.toInt()} dp",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = activeFolderColor
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(60.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FolderGlyph(
+                                tint = activeFolderColor,
+                                size = folderIconSizeDp.coerceAtMost(58f).dp
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Slider(
+                                value = folderIconSizeDp,
+                                onValueChange = { next ->
+                                    folderIconSizeDp = next
+                                    prefs.edit().putFloat("folder_icon_size", next).apply()
+                                },
+                                valueRange = 32f..72f,
+                                steps = 7,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = activeFolderColor,
+                                    activeTrackColor = activeFolderColor
+                                )
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("│ 32", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("│ 44", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("│ 56", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("72 │", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                     Text(
                         "Features & Add-ons",
                         style = MaterialTheme.typography.labelMedium,
@@ -1943,7 +2038,10 @@ private fun StorageVolumeSwitcher(
 
             Card(
                 modifier = Modifier
-                    .width(if (volumes.size == 1) 336.dp else 220.dp)
+                    .then(
+                        if (volumes.size == 1) Modifier.fillParentMaxWidth(0.94f)
+                        else Modifier.fillParentMaxWidth(0.76f)
+                    )
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onSelectVolume(vol) },
                 shape = RoundedCornerShape(10.dp),
@@ -2203,54 +2301,66 @@ private fun QuickControlBar(
     onToggleTheme: () -> Unit,
     onExit: () -> Unit
 ) {
+    var refreshSpinCount by remember { mutableIntStateOf(0) }
+    val refreshRotation by animateFloatAsState(
+        targetValue = refreshSpinCount * 360f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "refresh_spin"
+    )
+    val themeRotation by animateFloatAsState(
+        targetValue = if (isDarkTheme) 0f else 180f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "theme_spin"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        // Signature Dual-Tone divider strip (Sky Blue -> Rust Orange)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
-                .background(dualToneGradient(isDarkTheme))
+                .background(MaterialTheme.colorScheme.primary)
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            QuickControlChip(
-                modifier = Modifier.weight(1f),
+            CircleControlButton(
                 symbol = "←",
                 label = "Back",
-                accent = MaterialTheme.colorScheme.primary,
+                circleColor = Color(0xFF2563EB),
                 enabled = canGoBack,
                 onClick = onBack
             )
-            QuickControlChip(
-                modifier = Modifier.weight(1f),
+            CircleControlButton(
                 symbol = "↻",
                 label = "Refresh",
-                accent = MaterialTheme.colorScheme.primary,
+                circleColor = Color(0xFF059669),
                 enabled = true,
-                onClick = onRefresh
+                iconRotation = refreshRotation,
+                onClick = {
+                    refreshSpinCount++
+                    onRefresh()
+                }
             )
-            QuickControlChip(
-                modifier = Modifier.weight(1f),
+            CircleControlButton(
                 symbol = if (isDarkTheme) "☀" else "☾",
                 label = if (isDarkTheme) "Light" else "Dark",
-                accent = MaterialTheme.colorScheme.secondary,
+                circleColor = Color(0xFFD97706),
                 enabled = true,
+                iconRotation = themeRotation,
                 onClick = onToggleTheme
             )
-            QuickControlChip(
-                modifier = Modifier.weight(1f),
+            CircleControlButton(
                 symbol = "⏻",
                 label = "Exit",
-                accent = Color(0xFFF87171),
+                circleColor = Color(0xFFDC2626),
                 enabled = true,
                 onClick = onExit
             )
@@ -2260,45 +2370,45 @@ private fun QuickControlBar(
 }
 
 @Composable
-private fun QuickControlChip(
-    modifier: Modifier = Modifier,
+private fun CircleControlButton(
     symbol: String,
     label: String,
-    accent: Color,
+    circleColor: Color,
     enabled: Boolean,
+    iconRotation: Float = 0f,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = modifier
-            .alpha(if (enabled) 1f else 0.42f)
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(9.dp),
-        color = accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.38f)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 6.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.5.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(circleColor)
+                .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 text = symbol,
-                fontSize = 12.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = accent
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                color = Color.White,
+                modifier = Modifier.rotate(iconRotation)
             )
         }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
 
@@ -2799,11 +2909,18 @@ private fun FileListCard(
     item: FileRow,
     fullPath: String,
     folderTint: Color,
+    iconSizeDp: Float = 36f,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val animatedSize by animateFloatAsState(
+        targetValue = iconSizeDp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "list_icon_size"
+    )
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .alpha(if (item.isHidden) 0.6f else 1f)
             .clip(RoundedCornerShape(12.dp))
@@ -2814,22 +2931,21 @@ private fun FileListCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (item.isDir) {
                 FolderGlyph(
                     tint = folderTint,
-                    secondaryTint = if (folderTint == RustAmber) SkyAccent else RustAmber,
-                    size = 34.dp
+                    size = animatedSize.dp
                 )
             } else {
                 FileThumbnailOrBadge(
                     path = fullPath,
                     isDir = false,
                     ext = item.ext,
-                    size = 38.dp,
+                    size = animatedSize.dp,
                     folderTint = folderTint
                 )
             }
@@ -2840,6 +2956,7 @@ private fun FileListCard(
                         fontSize = 12.5.sp,
                         fontWeight = if (item.isDir) FontWeight.Bold else FontWeight.Medium
                     ),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2876,68 +2993,54 @@ private fun FileGridCard(
     item: FileRow,
     fullPath: String,
     folderTint: Color,
-    isDarkTheme: Boolean,
+    iconSizeDp: Float = 44f,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val secondaryAccent = if (folderTint == RustAmber) SkyAccent else RustAmber
-    val textBrush = remember(isDarkTheme, folderTint) {
-        if (isDarkTheme) {
-            Brush.linearGradient(listOf(Color(0xFFF8FAFC), SkyAccent, RustAmber))
-        } else {
-            Brush.linearGradient(listOf(SkyDeep, Color(0xFF0EA5E9), RustOrange))
-        }
-    }
+    val animatedSize by animateFloatAsState(
+        targetValue = iconSizeDp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "grid_icon_size"
+    )
+    val labelSp = (animatedSize * 0.20f).coerceIn(8.0f, 11.0f).sp
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .alpha(if (item.isHidden) 0.6f else 1f)
             .clip(RoundedCornerShape(10.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .padding(horizontal = 2.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (item.isDir) {
             FolderGlyph(
                 tint = folderTint,
-                secondaryTint = secondaryAccent,
-                size = 42.dp
+                size = animatedSize.dp
             )
         } else {
             FileThumbnailOrBadge(
                 path = fullPath,
                 isDir = false,
                 ext = item.ext,
-                size = 40.dp,
+                size = (animatedSize * 0.92f).dp,
                 folderTint = folderTint,
                 cornerRadius = 10.dp,
                 decodePx = 160
             )
         }
-        Spacer(Modifier.height(4.dp))
-        val nameStyle = if (item.isDir) {
-            TextStyle(
-                brush = textBrush,
-                fontSize = 8.8.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.2.sp,
-                lineHeight = 10.sp,
-                textAlign = TextAlign.Center
-            )
-        } else {
-            TextStyle(
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 8.8.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.2.sp,
-                lineHeight = 10.sp,
-                textAlign = TextAlign.Center
-            )
-        }
+        Spacer(Modifier.height(3.dp))
         Text(
             text = item.name.uppercase(),
-            style = nameStyle,
+            style = TextStyle(
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = labelSp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.2.sp,
+                lineHeight = (labelSp.value + 1.5f).sp,
+                textAlign = TextAlign.Center
+            ),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()

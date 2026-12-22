@@ -12,97 +12,104 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val SkyAccent = Color(0xFF38BDF8)
-val SkyDeep = Color(0xFF0284C7)
-val RustOrange = Color(0xFFE05A2B)
-val RustAmber = Color(0xFFFF9248)
-val AppCardRadius = 20.dp
+val SkyAccent = Color(0xFF0EA5E9)
+val SkyDeep = Color(0xFF0369A1)
+val RustOrange = Color(0xFFDC2626)
+val RustAmber = Color(0xFFD97706)
+val AppCardRadius = 18.dp
 
 /**
- * Dual-tone signature gradient blending Sky Blue and Rust Orange/Amber across the app.
+ * Single vibrant accent brush (replaces previous dual-tone blue/orange gradient).
  */
 fun dualToneGradient(darkTheme: Boolean): Brush {
-    return if (darkTheme) {
-        Brush.linearGradient(listOf(SkyDeep, SkyAccent, RustAmber))
-    } else {
-        Brush.linearGradient(listOf(SkyDeep, Color(0xFF0EA5E9), RustOrange))
-    }
+    val c = if (darkTheme) Color(0xFF0284C7) else Color(0xFF0369A1)
+    return Brush.horizontalGradient(listOf(c, c.copy(alpha = 0.72f)))
 }
 
 data class FolderColorOption(val id: String, val label: String, val color: Color)
 
+/**
+ * 8 single vibrant rich/dark color options for folder icons and accents.
+ */
 val FolderColorOptions = listOf(
-    FolderColorOption("sky", "Sky Blue", Color(0xFF38BDF8)),
-    FolderColorOption("rust", "Rust Orange", Color(0xFFFF9248)),
-    FolderColorOption("emerald", "Emerald", Color(0xFF4ADE80)),
-    FolderColorOption("purple", "Purple", Color(0xFFC084FC)),
-    FolderColorOption("rose", "Rose Pink", Color(0xFFFB7185)),
-    FolderColorOption("amber", "Amber Gold", Color(0xFFFBBF24)),
-    FolderColorOption("teal", "Teal", Color(0xFF2DD4BF)),
-    FolderColorOption("indigo", "Indigo", Color(0xFF818CF8)),
+    FolderColorOption("blue", "Electric Blue", Color(0xFF0284C7)),
+    FolderColorOption("sapphire", "Deep Sapphire", Color(0xFF1D4ED8)),
+    FolderColorOption("emerald", "Emerald", Color(0xFF059669)),
+    FolderColorOption("teal", "Deep Teal", Color(0xFF0F766E)),
+    FolderColorOption("violet", "Royal Violet", Color(0xFF6D28D9)),
+    FolderColorOption("crimson", "Crimson", Color(0xFFBE123C)),
+    FolderColorOption("magenta", "Vivid Magenta", Color(0xFFA21CAF)),
+    FolderColorOption("amber", "Burnt Amber", Color(0xFFB45309)),
 )
 
 fun folderColorById(id: String?): Color {
-    return FolderColorOptions.find { it.id == id }?.color ?: SkyAccent
+    return when (id) {
+        "sky" -> Color(0xFF0284C7)
+        "rust" -> Color(0xFFBE123C)
+        "purple" -> Color(0xFF6D28D9)
+        "rose" -> Color(0xFFBE123C)
+        "indigo" -> Color(0xFF1D4ED8)
+        else -> FolderColorOptions.find { it.id == id }?.color ?: Color(0xFF0284C7)
+    }
 }
 
 private val DarkColors = darkColorScheme(
-    primary = SkyAccent,
-    onPrimary = Color(0xFF061B29),
-    primaryContainer = Color(0xFF0D334A),
-    onPrimaryContainer = Color(0xFFC9ECFF),
-    secondary = RustAmber,
-    onSecondary = Color(0xFF2B1000),
-    secondaryContainer = Color(0xFF4A220D),
-    onSecondaryContainer = Color(0xFFFFDBC7),
-    tertiary = Color(0xFF2DD4BF),
-    background = Color(0xFF0E1117),
-    onBackground = Color(0xFFF1F0EE),
-    surface = Color(0xFF141923),
-    onSurface = Color(0xFFF1F0EE),
-    surfaceVariant = Color(0xFF1D2330),
-    onSurfaceVariant = Color(0xFFA7B0C0),
-    surfaceContainerLowest = Color(0xFF0A0D12),
-    surfaceContainerLow = Color(0xFF131822),
-    surfaceContainer = Color(0xFF181E2A),
-    surfaceContainerHigh = Color(0xFF1F2736),
-    surfaceContainerHighest = Color(0xFF273144),
-    outline = Color(0xFF39445A),
-    outlineVariant = Color(0xFF242D3E),
+    primary = Color(0xFF0EA5E9),
+    onPrimary = Color(0xFF041A29),
+    primaryContainer = Color(0xFF0C3552),
+    onPrimaryContainer = Color(0xFFCDEEFF),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF041A29),
+    secondaryContainer = Color(0xFF142A3E),
+    onSecondaryContainer = Color(0xFFCDEEFF),
+    tertiary = Color(0xFF059669),
+    background = Color(0xFF090C12),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF0F141D),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF18202E),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceContainerLowest = Color(0xFF07090E),
+    surfaceContainerLow = Color(0xFF10151F),
+    surfaceContainer = Color(0xFF151C28),
+    surfaceContainerHigh = Color(0xFF1B2433),
+    surfaceContainerHighest = Color(0xFF232E41),
+    outline = Color(0xFF334155),
+    outlineVariant = Color(0xFF1E293B),
 )
 
 private val LightColors = lightColorScheme(
-    primary = SkyDeep,
+    primary = Color(0xFF0369A1),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFD6F0FF),
     onPrimaryContainer = Color(0xFF032033),
-    secondary = RustOrange,
+    secondary = Color(0xFF0284C7),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFE5D6),
-    onSecondaryContainer = Color(0xFF3B1200),
-    tertiary = Color(0xFF0D9488),
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF032033),
+    tertiary = Color(0xFF059669),
     background = Color(0xFFF4F6FA),
-    onBackground = Color(0xFF161A22),
+    onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF161A22),
-    surfaceVariant = Color(0xFFEAF0F7),
-    onSurfaceVariant = Color(0xFF525D6F),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE8EEF5),
+    onSurfaceVariant = Color(0xFF475569),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFBFD),
-    surfaceContainer = Color(0xFFF0F4F9),
-    surfaceContainerHigh = Color(0xFFE6ECF4),
-    surfaceContainerHighest = Color(0xFFDCE4EF),
-    outline = Color(0xFFC1CBD8),
-    outlineVariant = Color(0xFFDBE3EE),
+    surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainer = Color(0xFFF1F5F9),
+    surfaceContainerHigh = Color(0xFFE2E8F0),
+    surfaceContainerHighest = Color(0xFFD5DCE6),
+    outline = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFFE2E8F0),
 )
 
 private val AppTypography = Typography(
-    titleLarge = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-    bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal),
-    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+    titleLarge = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    titleMedium = TextStyle(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold),
+    bodyMedium = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Normal),
+    labelMedium = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
