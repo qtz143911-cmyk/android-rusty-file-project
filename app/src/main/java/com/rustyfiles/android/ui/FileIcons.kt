@@ -99,49 +99,59 @@ fun FileBadgeIcon(
  * Upgraded dual-tone layered folder icon with soft top highlight & inner tab depth.
  */
 @Composable
-fun FolderGlyph(tint: Color, size: Dp = 26.dp, modifier: Modifier = Modifier) {
+fun FolderGlyph(
+    tint: Color,
+    size: Dp = 26.dp,
+    secondaryTint: Color = RustAmber,
+    modifier: Modifier = Modifier
+) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
 
-        // Back flap with slightly darker shade
+        // Dual-tone back flap transitioning from primary tint into complementary accent
         val backPath = Path().apply {
-            moveTo(w * 0.08f, h * 0.20f)
-            lineTo(w * 0.41f, h * 0.20f)
-            lineTo(w * 0.51f, h * 0.32f)
-            lineTo(w * 0.90f, h * 0.32f)
-            lineTo(w * 0.90f, h * 0.84f)
-            lineTo(w * 0.08f, h * 0.84f)
+            moveTo(w * 0.06f, h * 0.20f)
+            lineTo(w * 0.40f, h * 0.20f)
+            lineTo(w * 0.50f, h * 0.32f)
+            lineTo(w * 0.94f, h * 0.32f)
+            lineTo(w * 0.94f, h * 0.84f)
+            lineTo(w * 0.06f, h * 0.84f)
             close()
         }
-        drawPath(path = backPath, color = tint.copy(alpha = 0.68f))
+        drawPath(
+            path = backPath,
+            brush = Brush.linearGradient(
+                colors = listOf(secondaryTint.copy(alpha = 0.85f), tint.copy(alpha = 0.72f))
+            )
+        )
 
-        // Crisp paper slip peeking inside the folder
+        // Subtle inner highlight slip
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.72f),
-            topLeft = Offset(w * 0.17f, h * 0.36f),
-            size = Size(w * 0.66f, h * 0.16f),
+            color = Color.White.copy(alpha = 0.78f),
+            topLeft = Offset(w * 0.14f, h * 0.36f),
+            size = Size(w * 0.72f, h * 0.14f),
             cornerRadius = CornerRadius(w * 0.05f, w * 0.05f)
         )
 
-        // Front rounded body with gradient highlight
+        // Dual-tone front rounded body blending tint -> secondaryTint
         drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(tint.copy(alpha = 1f), tint.copy(alpha = 0.82f)),
-                startY = h * 0.40f,
-                endY = h * 0.88f
+            brush = Brush.linearGradient(
+                colors = listOf(tint.copy(alpha = 1f), secondaryTint.copy(alpha = 0.88f)),
+                start = Offset(0f, h * 0.40f),
+                end = Offset(w, h * 0.88f)
             ),
-            topLeft = Offset(w * 0.06f, h * 0.40f),
-            size = Size(w * 0.88f, h * 0.46f),
-            cornerRadius = CornerRadius(w * 0.10f, w * 0.10f)
+            topLeft = Offset(w * 0.04f, h * 0.40f),
+            size = Size(w * 0.92f, h * 0.46f),
+            cornerRadius = CornerRadius(w * 0.12f, w * 0.12f)
         )
 
-        // Subtle top rim sheen
+        // Top glossy rim sheen
         drawLine(
-            color = Color.White.copy(alpha = 0.42f),
-            start = Offset(w * 0.16f, h * 0.45f),
-            end = Offset(w * 0.84f, h * 0.45f),
-            strokeWidth = h * 0.03f
+            color = Color.White.copy(alpha = 0.46f),
+            start = Offset(w * 0.14f, h * 0.45f),
+            end = Offset(w * 0.86f, h * 0.45f),
+            strokeWidth = h * 0.032f
         )
     }
 }
