@@ -18,6 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,11 +37,19 @@ data class BrowserTab(
     val id: String,
     val path: String
 ) {
-    val title: String get() = File(path).name.ifBlank { "Storage" }
+    val title: String
+        get() {
+            val normalized = path.trimEnd('/')
+            if (normalized.isEmpty() || normalized == "/storage/emulated/0" || normalized == "/sdcard") {
+                return "Internal"
+            }
+            val name = File(normalized).name
+            return if (name.isBlank() || name == "0") "Internal" else name
+        }
 }
 
 /**
- * Compact horizontal folder tab strip modeled after RustyFiles desktop tabs for Android mobile.
+ * Slim horizontal folder tab strip optimized for mobile screens.
  */
 @Composable
 fun FolderTabBar(
@@ -52,17 +64,17 @@ fun FolderTabBar(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
             val selected = tab.id == activeTabId
-            val shape = RoundedCornerShape(12.dp)
+            val shape = RoundedCornerShape(9.dp)
             Row(
                 modifier = Modifier
                     .clip(shape)
                     .background(
-                        if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
+                        if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                         else MaterialTheme.colorScheme.surfaceContainerLow
                     )
                     .border(
@@ -72,22 +84,22 @@ fun FolderTabBar(
                         shape = shape
                     )
                     .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = tab.title,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (selected) SkyAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (tabs.size > 1) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = "×",
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clickable { onCloseTab(tab) }
@@ -97,7 +109,7 @@ fun FolderTabBar(
         }
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(23.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
@@ -106,7 +118,7 @@ fun FolderTabBar(
         ) {
             Text(
                 text = "+",
-                fontSize = 15.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = SkyAccent
             )
@@ -115,7 +127,7 @@ fun FolderTabBar(
 }
 
 /**
- * Horizontal mobile-friendly row for quick access to Pinned folders, Color Tags, Ferry, HyperDownload, and Recycle Bin.
+ * Compact mobile feature strip: Ferry, Downloads, Recycle Bin, and a collapsible Tags filter toggle.
  */
 @Composable
 fun MobileFeatureStrip(
@@ -129,15 +141,17 @@ fun MobileFeatureStrip(
     onSelectTagFilter: (FileColorTag?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var tagsExpanded by remember { mutableStateOf(false) }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         FeaturePill(
-            label = if (ferryOn) "Ferry • On" else "Ferry",
+            label = if (ferryOn) "Ferry •" else "Ferry",
             accent = if (ferryOn) Color(0xFF4ADE80) else RustAmber,
             selected = ferryOn,
             onClick = onOpenFerry
@@ -149,42 +163,60 @@ fun MobileFeatureStrip(
             onClick = onOpenDownloads
         )
         FeaturePill(
-            label = if (trashCount > 0) "Recycle Bin ($trashCount)" else "Recycle Bin",
+            label = if (trashCount > 0) "Bin ($trashCount)" else "Bin",
             accent = Color(0xFFF87171),
             selected = false,
             onClick = onOpenRecycleBin
         )
-        FileColorTag.entries.forEach { tag ->
-            val selected = activeTagFilter == tag
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (selected) tag.color.copy(alpha = 0.25f)
-                        else MaterialTheme.colorScheme.surfaceContainerLow
-                    )
-                    .border(
-                        1.dp,
-                        if (selected) tag.color else MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(50)
-                    )
-                    .clickable { onSelectTagFilter(if (selected) null else tag) }
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Box(
+        FeaturePill(
+            label = when {
+                activeTagFilter != null -> "Tag: ${activeTagFilter.label} ×"
+                tagsExpanded -> "Tags ▴"
+                else -> "Tags ▾"
+            },
+            accent = activeTagFilter?.color ?: MaterialTheme.colorScheme.onSurfaceVariant,
+            selected = activeTagFilter != null || tagsExpanded,
+            onClick = {
+                if (activeTagFilter != null && !tagsExpanded) {
+                    onSelectTagFilter(null)
+                } else {
+                    tagsExpanded = !tagsExpanded
+                }
+            }
+        )
+        if (tagsExpanded) {
+            FileColorTag.entries.forEach { tag ->
+                val selected = activeTagFilter == tag
+                Row(
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(tag.color)
-                )
-                Text(
-                    text = tag.label,
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) tag.color else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (selected) tag.color.copy(alpha = 0.25f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                        .border(
+                            1.dp,
+                            if (selected) tag.color else MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(50)
+                        )
+                        .clickable { onSelectTagFilter(if (selected) null else tag) }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(tag.color)
+                    )
+                    Text(
+                        text = tag.label,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) tag.color else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -201,20 +233,20 @@ private fun FeaturePill(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(
-                if (selected) accent.copy(alpha = 0.18f)
+                if (selected) accent.copy(alpha = 0.16f)
                 else MaterialTheme.colorScheme.surfaceContainerHigh
             )
             .border(
                 1.dp,
-                if (selected) accent.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant,
+                if (selected) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
                 RoundedCornerShape(50)
             )
             .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 5.dp)
+            .padding(horizontal = 9.dp, vertical = 3.5.dp)
     ) {
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (selected) accent else MaterialTheme.colorScheme.onSurface
         )

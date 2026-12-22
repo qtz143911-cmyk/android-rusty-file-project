@@ -79,8 +79,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -519,10 +521,10 @@ private fun RustyFilesScreen(
                         query = ""
                         deepSearch = false
                     },
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
 
-                // Quick mobile access strip: Ferry, HyperDownload, Recycle Bin & 7 Color Tags
+                // Quick mobile access strip: Ferry, Downloads, Bin & collapsible Tags
                 MobileFeatureStrip(
                     activeTagFilter = activeTagFilter,
                     trashCount = trashEntries.size,
@@ -540,10 +542,10 @@ private fun RustyFilesScreen(
                         }
                     },
                     onSelectTagFilter = { activeTagFilter = it },
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
                 )
 
-                // Storage Volume Switcher (Internal Storage + External SD Card / USB)
+                // Storage Volume Switcher (compact single-line bar)
                 if (volumes.isNotEmpty() && query.isBlank()) {
                     StorageVolumeSwitcher(
                         volumes = volumes,
@@ -563,28 +565,36 @@ private fun RustyFilesScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 12.dp, vertical = 1.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         pinnedPaths.forEach { pinPath ->
                             val pinName = File(pinPath).name.ifBlank { "Root" }
-                            FilterChip(
-                                selected = currentPath == pinPath,
-                                onClick = {
-                                    currentPath = pinPath
-                                    query = ""
-                                    deepSearch = false
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                label = { Text("★ $pinName", fontSize = 11.sp) }
-                            )
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        currentPath = pinPath
+                                        query = ""
+                                        deepSearch = false
+                                    },
+                                color = if (currentPath == pinPath) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "★ $pinName",
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
 
                 // Quick shortcuts when at root & not searching
                 AnimatedVisibility(visible = isAtRoot && query.isBlank()) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
                         QuickShortcutsRow(
                             rootPath = activeRootPath,
                             onNavigate = { target ->
@@ -619,41 +629,65 @@ private fun RustyFilesScreen(
                     onToggleDeep = { deepSearch = !deepSearch }
                 )
 
-                // Filter & Sort pills row
+                // Compact Filter & Sort pills row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 12.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
-                        selected = true,
-                        onClick = { sortMode = sortMode.next() },
-                        shape = RoundedCornerShape(10.dp),
-                        label = { Text("Sort: ${sortMode.label}") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { sortMode = sortMode.next() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "Sort: ${sortMode.label}",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
-                    )
-                    FilterChip(
-                        selected = !sortAsc,
-                        onClick = { sortAsc = !sortAsc },
-                        shape = RoundedCornerShape(10.dp),
-                        label = { Text(if (sortAsc) "Asc ↑" else "Desc ↓") }
-                    )
-                    FilterChip(
-                        selected = showHidden,
-                        onClick = { showHidden = !showHidden },
-                        shape = RoundedCornerShape(10.dp),
-                        label = { Text(if (showHidden) "Hidden •" else "Hidden") }
-                    )
-                    Spacer(Modifier.width(4.dp))
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { sortAsc = !sortAsc },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (!sortAsc) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = if (sortAsc) "Asc ↑" else "Desc ↓",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showHidden = !showHidden },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (showHidden) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = if (showHidden) "Hidden •" else "Hidden",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(2.dp))
                     Text(
                         text = "$folderCount dirs · $fileCount files",
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -2055,9 +2089,9 @@ private fun StorageVolumeSwitcher(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 6.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(top = 3.dp, bottom = 2.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(volumes, key = { it.rootPath }) { vol ->
             val selected = vol.rootPath == activeRootPath
@@ -2066,9 +2100,9 @@ private fun StorageVolumeSwitcher(
             } else 0f
             val pct = (ratio * 100).toInt()
             val badgeText = when (vol.kind) {
-                VolumeKind.INTERNAL -> "SYSTEM"
-                VolumeKind.SD_CARD -> "SD CARD"
-                VolumeKind.USB_OR_OTHER -> "EXTERNAL"
+                VolumeKind.INTERNAL -> "INT"
+                VolumeKind.SD_CARD -> "SD"
+                VolumeKind.USB_OR_OTHER -> "EXT"
             }
             val badgeColor = when (vol.kind) {
                 VolumeKind.INTERNAL -> SkyAccent
@@ -2078,64 +2112,58 @@ private fun StorageVolumeSwitcher(
 
             Card(
                 modifier = Modifier
-                    .width(if (volumes.size == 1) 320.dp else 210.dp)
-                    .clip(RoundedCornerShape(AppCardRadius))
+                    .width(if (volumes.size == 1) 336.dp else 220.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable { onSelectVolume(vol) },
-                shape = RoundedCornerShape(AppCardRadius),
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                shape = RoundedCornerShape(10.dp),
+                border = if (selected) BorderStroke(1.dp, badgeColor.copy(alpha = 0.8f)) else null,
                 colors = CardDefaults.cardColors(
                     containerColor = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh
                     else MaterialTheme.colorScheme.surfaceContainer
                 )
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(5.dp),
                             color = badgeColor.copy(alpha = 0.2f)
                         ) {
                             Text(
                                 text = badgeText,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                fontSize = 9.sp,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                fontSize = 8.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = badgeColor
                             )
                         }
                         Text(
-                            text = "$pct%",
+                            text = vol.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${formatSize(vol.freeBytes)} free · $pct%",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = vol.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(
                         progress = { ratio },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(6.dp)),
+                            .height(2.5.dp),
                         color = badgeColor,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        text = "${formatSize(vol.freeBytes)} free · ${formatSize(vol.totalBytes)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
                     )
                 }
             }
@@ -2359,8 +2387,8 @@ private fun QuickControlBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             QuickControlChip(
@@ -2412,26 +2440,26 @@ private fun QuickControlChip(
     Surface(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.42f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(9.dp))
             .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(9.dp),
         color = accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f))
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 7.dp),
+                .padding(horizontal = 4.dp, vertical = 4.5.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = symbol,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = accent
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(3.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -2747,24 +2775,25 @@ private fun QuickShortcutsRow(rootPath: String, onNavigate: (String) -> Unit) {
     }
     if (shortcuts.isEmpty()) return
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(shortcuts) { (name, path) ->
             Surface(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .clickable { onNavigate(path) },
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(9.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    FolderGlyph(tint = MaterialTheme.colorScheme.primary, size = 16.dp)
+                    FolderGlyph(tint = MaterialTheme.colorScheme.primary, size = 14.dp)
                     Text(
                         text = name,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -2806,8 +2835,8 @@ private fun BreadcrumbBar(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items(crumbs.size) { index ->
@@ -2815,16 +2844,16 @@ private fun BreadcrumbBar(
             val isLast = index == crumbs.lastIndex
             Surface(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(7.dp))
                     .clickable { onSelectPath(path) },
                 color = if (isLast) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(7.dp)
             ) {
                 Text(
                     text = label,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (isLast) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant
@@ -2833,8 +2862,9 @@ private fun BreadcrumbBar(
             if (!isLast) {
                 Text(
                     text = "›",
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 2.dp)
+                    modifier = Modifier.padding(horizontal = 1.dp)
                 )
             }
         }
@@ -2852,45 +2882,83 @@ private fun SearchBarBox(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            leadingIcon = {
-                SearchGlyph(tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    TextButton(onClick = onClear) {
-                        Text("×", fontSize = 18.sp)
-                    }
-                }
-            },
-            placeholder = {
-                Text(
-                    if (deepSearch) "Deep search subfolders..." else "Filter this folder...",
-                    style = MaterialTheme.typography.bodyMedium
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(
+                    width = 1.dp,
+                    color = if (query.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                    else MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(10.dp)
                 )
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = Color.Transparent
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SearchGlyph(tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 15.dp)
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = if (deepSearch) "Deep search subfolders..." else "Filter folder...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (query.isNotEmpty()) {
+                Text(
+                    text = "×",
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable { onClear() }
+                        .padding(horizontal = 2.dp)
+                )
+            }
+        }
+        Surface(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { onToggleDeep() },
+            shape = RoundedCornerShape(10.dp),
+            color = if (deepSearch) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                if (deepSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
             )
-        )
-        FilterChip(
-            selected = deepSearch,
-            onClick = onToggleDeep,
-            shape = RoundedCornerShape(12.dp),
-            label = { Text("Deep") }
-        )
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Deep",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (deepSearch) FontWeight.Bold else FontWeight.Medium,
+                    color = if (deepSearch) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
     }
 }
 
