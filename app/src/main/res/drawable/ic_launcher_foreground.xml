@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft drop shadow under folder -->
+    <path
+        android:fillColor="#40000000"
+        android:pathData="M28,74C28,72.9 28.9,72 30,72H78C79.1,72 80,72.9 80,74V77C80,79.2 78.2,81 76,81H32C29.8,81 28,79.2 28,77V74Z" />
+
+    <!-- Back folder flap -->
+    <path
+        android:pathData="M26,35C26,32.2 28.2,30 31,30H46.5C48.1,30 49.6,30.7 50.6,32L54,36H77C79.8,36 82,38.2 82,41V70C82,73.3 79.3,76 76,76H32C28.7,76 26,73.3 26,70V35Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="26"
+                android:startY="30"
+                android:endX="82"
+                android:endY="76">
+                <item android:color="#0284C7" android:offset="0" />
+                <item android:color="#0369A1" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp white document sheet peeking inside -->
+    <path
+        android:fillColor="#E8F4FD"
+        android:pathData="M33,40C33,38.3 34.3,37 36,37H72C73.7,37 75,38.3 75,40V52H33V40Z" />
+
+    <!-- Subtle orange accent stripe on document -->
+    <path
+        android:fillColor="#FF9248"
+        android:pathData="M38,41.5C38,40.7 38.7,40 39.5,40H54.5C55.3,40 56,40.7 56,41.5C56,42.3 55.3,43 54.5,43H39.5C38.7,43 38,42.3 38,41.5Z" />
+
+    <!-- Front folder body -->
+    <path
+        android:pathData="M24,47C24,44.2 26.2,42 29,42H79C81.8,42 84,44.2 84,47V70C84,74.4 80.4,78 76,78H32C27.6,78 24,74.4 24,70V47Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="42"
+                android:endX="84"
+                android:endY="78">
+                <item android:color="#38BDF8" android:offset="0" />
+                <item android:color="#0EA5E9" android:offset="0.55" />
+                <item android:color="#0284C7" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy top rim highlight -->
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M31,45C31,44.4 31.4,44 32,44H76C76.6,44 77,44.4 77,45C77,45.6 76.6,46 76,46H32C31.4,46 31,45.6 31,45Z" />
+
+    <!-- Minimal geometric 'R' emblem accent -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45,54C45,52.9 45.9,52 47,52H56C60.4,52 63.5,54.6 63.5,58.5C63.5,61.3 61.9,63.5 59.3,64.4L63.5,71.2C64,72 63.4,73 62.5,73H59.6C59.1,73 58.6,72.7 58.3,72.2L54.7,65.8H50V71.5C50,72.3 49.3,73 48.5,73H46.5C45.7,73 45,72.3 45,71.5V54ZM50,56.5V61.6H55.5C57.5,61.6 58.6,60.5 58.6,59C58.6,57.5 57.5,56.5 55.5,56.5H50Z" />
+</vector>
