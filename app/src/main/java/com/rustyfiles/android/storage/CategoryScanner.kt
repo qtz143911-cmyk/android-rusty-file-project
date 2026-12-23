@@ -21,6 +21,7 @@ data class CategoryStat(
 
 data class CategoryScanSummary(
     val stats: Map<MediaCategory, CategoryStat> = MediaCategory.entries.associateWith { CategoryStat(it) },
+    val filesByCategory: Map<MediaCategory, List<File>> = MediaCategory.entries.associateWith { emptyList() },
     val totalFilesBytes: Long = 0L,
     val largeFilesCount: Int = 0,
     val largeFilesBytes: Long = 0L,
@@ -29,7 +30,7 @@ data class CategoryScanSummary(
 
 /**
  * Fast background scanner computing per-category file counts, byte totals,
- * and large files (>= 100 MB) for the Home & Clean dashboard screens.
+ * categorized file lists, and large files (>= 100 MB) for the Home & Clean screens.
  */
 object CategoryScanner {
     private const val LARGE_THRESHOLD_BYTES = 100L * 1024L * 1024L
@@ -62,6 +63,7 @@ object CategoryScanner {
 
         val counts = MediaCategory.entries.associateWith { 0L }.toMutableMap()
         val bytes = MediaCategory.entries.associateWith { 0L }.toMutableMap()
+        val grouped = MediaCategory.entries.associateWith { mutableListOf<File>() }
         val largeFiles = mutableListOf<File>()
         var largeBytes = 0L
         var totalBytes = 0L
@@ -86,6 +88,7 @@ object CategoryScanner {
                     val cat = classify(child.name)
                     counts[cat] = (counts[cat] ?: 0L) + 1L
                     bytes[cat] = (bytes[cat] ?: 0L) + len
+                    grouped[cat]?.add(child)
                     totalBytes += len
                     if (len >= LARGE_THRESHOLD_BYTES) {
                         largeFiles.add(child)
@@ -104,8 +107,12 @@ object CategoryScanner {
                 bytes = bytes[cat] ?: 0L
             )
         }
+        val sortedGroups = grouped.mapValues { (_, list) ->
+            list.sortedByDescending { it.lastModified() }
+        }
         return CategoryScanSummary(
             stats = stats,
+            filesByCategory = sortedGroups,
             totalFilesBytes = totalBytes,
             largeFilesCount = largeFiles.size,
             largeFilesBytes = largeBytes,

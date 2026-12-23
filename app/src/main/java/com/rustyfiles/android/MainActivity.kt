@@ -144,6 +144,9 @@ import com.rustyfiles.android.ui.CleanDashboardScreen
 import com.rustyfiles.android.ui.FullSettingsScreen
 import com.rustyfiles.android.ui.HomeDashboardScreen
 import com.rustyfiles.android.ui.VaultDashboardScreen
+import androidx.compose.runtime.mutableLongStateOf
+import com.rustyfiles.android.ui.CategoryFilesScreen
+import com.rustyfiles.android.storage.MediaCategory
 import com.rustyfiles.android.storage.CategoryScanSummary
 import com.rustyfiles.android.storage.CategoryScanner
 import com.rustyfiles.android.ui.folderColorById
@@ -337,6 +340,8 @@ private fun RustyFilesScreen(
         mutableIntStateOf(prefs.getInt("grid_columns", 4).coerceIn(3, 6))
     }
     var activeTab by remember { mutableStateOf(AppTab.HOME) }
+    var activeCategory by remember { mutableStateOf<MediaCategory?>(null) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var categoryScanSummary by remember { mutableStateOf(CategoryScanSummary()) }
     LaunchedEffect(granted, activeRootPath, refreshTick) {
         if (granted) {
@@ -457,9 +462,25 @@ private fun RustyFilesScreen(
         }
     }
 
-    // Hardware / gesture Back button navigates to parent folder instead of closing app
-    BackHandler(enabled = canGoUp) {
-        navigateBack()
+    // Subsidiary Back Gesture:
+    // 1. Single back gesture -> Back action (close Settings / close Category / parent folder / Home tab)
+    // 2. Double back gesture (within 2s at Home) -> Exit app
+    BackHandler(enabled = true) {
+        when {
+            showSettings -> showSettings = false
+            activeCategory != null -> activeCategory = null
+            activeTab == AppTab.BROWSE && canGoUp -> navigateBack()
+            activeTab != AppTab.HOME -> activeTab = AppTab.HOME
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs <= 2000L) {
+                    onExitApp()
+                } else {
+                    lastBackPressMs = now
+                    Toast.makeText(context, "Press back again to exit", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     val folderCount = remember(rows) { rows.count { it.isDir } }
@@ -468,7 +489,7 @@ private fun RustyFilesScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!showSettings && activeTab == AppTab.BROWSE) {
+            if (!showSettings && activeCategory == null && activeTab == AppTab.BROWSE) {
                 Column {
                     AppHeader(
                         backendName = bridge.backendName,
@@ -515,7 +536,7 @@ private fun RustyFilesScreen(
             }
         },
         bottomBar = {
-            if (!showSettings && granted) {
+            if (!showSettings && activeCategory == null && granted) {
                 Column {
                     AnimatedVisibility(visible = clipboard != null) {
                         clipboard?.let { clip ->
@@ -533,7 +554,10 @@ private fun RustyFilesScreen(
                     }
                     AppBottomNavBar(
                         activeTab = activeTab,
-                        onSelectTab = { activeTab = it }
+                        onSelectTab = {
+                            activeCategory = null
+                            activeTab = it
+                        }
                     )
                 }
             }
@@ -589,6 +613,14 @@ private fun RustyFilesScreen(
                 onBack = { showSettings = false },
                 modifier = Modifier.padding(innerPadding)
             )
+        } else if (activeCategory != null) {
+            val cat = activeCategory!!
+            CategoryFilesScreen(
+                category = cat,
+                files = categoryScanSummary.filesByCategory[cat] ?: emptyList(),
+                onBack = { activeCategory = null },
+                modifier = Modifier.padding(innerPadding)
+            )
         } else if (activeTab == AppTab.HOME) {
             HomeDashboardScreen(
                 primaryVolume = activeVolume,
@@ -602,14 +634,7 @@ private fun RustyFilesScreen(
                     activeTab = AppTab.BROWSE
                 },
                 onOpenCategory = { cat ->
-                    val target = if (cat.targetFolder.isNotBlank()) {
-                        File(activeRootPath, cat.targetFolder).takeIf { it.exists() && it.isDirectory }?.absolutePath
-                            ?: activeRootPath
-                    } else activeRootPath
-                    currentPath = target
-                    query = ""
-                    deepSearch = false
-                    activeTab = AppTab.BROWSE
+                    activeCategory = cat
                 },
                 onOpenClean = { activeTab = AppTab.CLEAN },
                 modifier = Modifier.padding(innerPadding)
