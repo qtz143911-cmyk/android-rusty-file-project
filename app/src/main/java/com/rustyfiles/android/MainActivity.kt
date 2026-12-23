@@ -137,6 +137,15 @@ import com.rustyfiles.android.ui.SkyAccent
 import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
+import com.rustyfiles.android.ui.AppBottomNavBar
+import com.rustyfiles.android.ui.AppTab
+import com.rustyfiles.android.ui.AppThemeMode
+import com.rustyfiles.android.ui.CleanDashboardScreen
+import com.rustyfiles.android.ui.FullSettingsScreen
+import com.rustyfiles.android.ui.HomeDashboardScreen
+import com.rustyfiles.android.ui.VaultDashboardScreen
+import com.rustyfiles.android.storage.CategoryScanSummary
+import com.rustyfiles.android.storage.CategoryScanner
 import com.rustyfiles.android.ui.folderColorById
 import com.rustyfiles.android.utils.FileHashes
 import com.rustyfiles.android.utils.FileOpener
@@ -167,15 +176,50 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val prefs = getSharedPreferences("rustyfiles_prefs", Context.MODE_PRIVATE)
         setContent {
-            var isDarkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
-            RustyFilesTheme(darkTheme = isDarkTheme) {
+            var themeMode by remember {
+                mutableStateOf(AppThemeMode.fromId(prefs.getString("theme_mode", "dark")))
+            }
+            var materialYou by remember { mutableStateOf(prefs.getBoolean("material_you", false)) }
+            var accentColorId by remember {
+                mutableStateOf(prefs.getString("folder_color", "indigo") ?: "indigo")
+            }
+            var fontScale by remember {
+                mutableFloatStateOf(prefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.25f))
+            }
+            val isDarkTheme = themeMode != AppThemeMode.LIGHT
+            RustyFilesTheme(
+                themeMode = themeMode,
+                accentColor = folderColorById(accentColorId),
+                fontScale = fontScale
+            ) {
                 RustyFilesScreen(
                     bridge = bridge,
                     resumeTick = resumeTick,
                     isDarkTheme = isDarkTheme,
+                    themeMode = themeMode,
+                    materialYou = materialYou,
+                    accentColorId = accentColorId,
+                    fontScale = fontScale,
+                    onSelectThemeMode = { next ->
+                        themeMode = next
+                        prefs.edit().putString("theme_mode", next.id).apply()
+                    },
+                    onToggleMaterialYou = { next ->
+                        materialYou = next
+                        prefs.edit().putBoolean("material_you", next).apply()
+                    },
+                    onSelectAccentColor = { next ->
+                        accentColorId = next
+                        prefs.edit().putString("folder_color", next).apply()
+                    },
+                    onChangeFontScale = { next ->
+                        fontScale = next
+                        prefs.edit().putFloat("font_scale", next).apply()
+                    },
                     onToggleTheme = {
-                        isDarkTheme = !isDarkTheme
-                        prefs.edit().putBoolean("dark_theme", isDarkTheme).apply()
+                        val next = if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT
+                        themeMode = next
+                        prefs.edit().putString("theme_mode", next.id).apply()
                     },
                     onExitApp = { finishAffinity() },
                     hasPermission = { StoragePermissionHelper.hasAllFilesAccess(this) },
@@ -203,6 +247,14 @@ private fun RustyFilesScreen(
     bridge: RustCoreBridge,
     resumeTick: Int,
     isDarkTheme: Boolean,
+    themeMode: AppThemeMode,
+    materialYou: Boolean,
+    accentColorId: String,
+    fontScale: Float,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onToggleMaterialYou: (Boolean) -> Unit,
+    onSelectAccentColor: (String) -> Unit,
+    onChangeFontScale: (Float) -> Unit,
     onToggleTheme: () -> Unit,
     onExitApp: () -> Unit,
     hasPermission: () -> Boolean,
@@ -274,12 +326,24 @@ private fun RustyFilesScreen(
     var transferActive by remember { mutableStateOf(false) }
     var transferProgress by remember { mutableStateOf<TransferProgress?>(null) }
 
-    // Persisted folder icon color (8 options)
+    // Persisted folder icon color (synced with Settings Accent color) & grid density
     val prefs = remember { context.getSharedPreferences("rustyfiles_prefs", Context.MODE_PRIVATE) }
-    var folderColorId by remember { mutableStateOf(prefs.getString("folder_color", "blue") ?: "blue") }
-    val activeFolderColor = remember(folderColorId) { folderColorById(folderColorId) }
+    var folderColorId by remember(accentColorId) { mutableStateOf(accentColorId) }
+    val activeFolderColor = remember(accentColorId) { folderColorById(accentColorId) }
     var folderIconSizeDp by remember {
         mutableFloatStateOf(prefs.getFloat("folder_icon_size", 44f).coerceIn(32f, 72f))
+    }
+    var gridColumns by remember {
+        mutableIntStateOf(prefs.getInt("grid_columns", 4).coerceIn(3, 6))
+    }
+    var activeTab by remember { mutableStateOf(AppTab.HOME) }
+    var categoryScanSummary by remember { mutableStateOf(CategoryScanSummary()) }
+    LaunchedEffect(granted, activeRootPath, refreshTick) {
+        if (granted) {
+            categoryScanSummary = withContext(Dispatchers.IO) {
+                CategoryScanner.scan(activeRootPath)
+            }
+        }
     }
 
     // Settings/Developer dialog, Cleaner & Storage Analysis dialog state
@@ -404,66 +468,66 @@ private fun RustyFilesScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column {
-                AppHeader(
-                    backendName = bridge.backendName,
-                    granted = granted,
-                    canGoUp = canGoUp,
-                    gridView = gridView,
-                    isDarkTheme = isDarkTheme,
-                    onUp = navigateBack,
-                    onToggleView = { gridView = !gridView },
-                    onRefresh = { refreshTick++ },
-                    onOpenCleaner = {
-                        showCleaner = true
-                        cleanerScanning = true
-                        cleanerResult = null
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) { CleanerModule.scan(activeRootPath) }
-                            cleanerResult = res
-                            cleanerScanning = false
-                        }
-                    },
-                    onOpenAnalyzer = {
-                        val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
-                        val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
-                        analyzerVolume = initialVol
-                        showAnalyzer = true
-                        if (initialVol != null) {
-                            loadAnalyzerPath(initialVol.rootPath)
-                        } else {
-                            analyzerDirResult = null
-                            analyzerLoading = false
-                        }
-                    },
-                    onOpenSettings = { showSettings = true }
-                )
-                // Always-visible Dual-Tone Quick Control Bar: Back, Refresh, Dark/Light, Exit
-                QuickControlBar(
-                    canGoBack = canGoUp,
-                    isDarkTheme = isDarkTheme,
-                    onBack = navigateBack,
-                    onRefresh = {
-                        refreshTick++
-                        Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
-                    },
-                    onToggleTheme = onToggleTheme,
-                    onExit = onExitApp
-                )
+            if (!showSettings && activeTab == AppTab.BROWSE) {
+                Column {
+                    AppHeader(
+                        backendName = bridge.backendName,
+                        granted = granted,
+                        canGoUp = canGoUp,
+                        gridView = gridView,
+                        isDarkTheme = isDarkTheme,
+                        onUp = navigateBack,
+                        onToggleView = { gridView = !gridView },
+                        onRefresh = { refreshTick++ },
+                        onOpenCleaner = { activeTab = AppTab.CLEAN },
+                        onOpenAnalyzer = {
+                            val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
+                            val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
+                            analyzerVolume = initialVol
+                            showAnalyzer = true
+                            if (initialVol != null) {
+                                loadAnalyzerPath(initialVol.rootPath)
+                            } else {
+                                analyzerDirResult = null
+                                analyzerLoading = false
+                            }
+                        },
+                        onOpenSettings = { showSettings = true }
+                    )
+                    QuickControlBar(
+                        canGoBack = canGoUp,
+                        isDarkTheme = isDarkTheme,
+                        onBack = navigateBack,
+                        onRefresh = {
+                            refreshTick++
+                            Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
+                        },
+                        onToggleTheme = onToggleTheme,
+                        onExit = onExitApp
+                    )
+                }
             }
         },
         bottomBar = {
-            AnimatedVisibility(visible = granted && clipboard != null) {
-                clipboard?.let { clip ->
-                    ClipboardPasteBar(
-                        clipboard = clip,
-                        destLabel = activeVolume?.label ?: "Storage",
-                        enabled = !transferActive,
-                        onPaste = {
-                            val label = File(currentPath).name.ifEmpty { activeVolume?.label ?: "destination" }
-                            startTransfer(clip, currentPath, label)
-                        },
-                        onCancel = { clipboard = null }
+            if (!showSettings && granted) {
+                Column {
+                    AnimatedVisibility(visible = clipboard != null) {
+                        clipboard?.let { clip ->
+                            ClipboardPasteBar(
+                                clipboard = clip,
+                                destLabel = activeVolume?.label ?: "Storage",
+                                enabled = !transferActive,
+                                onPaste = {
+                                    val label = File(currentPath).name.ifEmpty { activeVolume?.label ?: "destination" }
+                                    startTransfer(clip, currentPath, label)
+                                },
+                                onCancel = { clipboard = null }
+                            )
+                        }
+                    }
+                    AppBottomNavBar(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it }
                     )
                 }
             }
@@ -486,6 +550,106 @@ private fun RustyFilesScreen(
                     granted = hasPermission()
                     refreshTick++
                 }
+            )
+        } else if (showSettings) {
+            FullSettingsScreen(
+                themeMode = themeMode,
+                materialYou = materialYou,
+                accentColorId = accentColorId,
+                gridColumns = gridColumns,
+                folderIconSizeDp = folderIconSizeDp,
+                fontScale = fontScale,
+                gridViewDefault = gridView,
+                onSelectThemeMode = onSelectThemeMode,
+                onToggleMaterialYou = onToggleMaterialYou,
+                onSelectAccentColor = { id ->
+                    folderColorId = id
+                    onSelectAccentColor(id)
+                },
+                onChangeGridColumns = { cols ->
+                    gridColumns = cols
+                    prefs.edit().putInt("grid_columns", cols).apply()
+                },
+                onChangeFolderSize = { next ->
+                    folderIconSizeDp = next
+                    prefs.edit().putFloat("folder_icon_size", next).apply()
+                },
+                onChangeFontScale = onChangeFontScale,
+                onToggleGridViewDefault = { gridView = it },
+                onOpenFerry = {
+                    ferrySendTarget = null
+                    showFerryDialog = true
+                },
+                onBack = { showSettings = false },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else if (activeTab == AppTab.HOME) {
+            HomeDashboardScreen(
+                primaryVolume = activeVolume,
+                scanSummary = categoryScanSummary,
+                onOpenSettings = { showSettings = true },
+                onSearchClick = {
+                    activeTab = AppTab.BROWSE
+                    deepSearch = true
+                },
+                onOpenStorage = {
+                    activeTab = AppTab.BROWSE
+                },
+                onOpenCategory = { cat ->
+                    val target = if (cat.targetFolder.isNotBlank()) {
+                        File(activeRootPath, cat.targetFolder).takeIf { it.exists() && it.isDirectory }?.absolutePath
+                            ?: activeRootPath
+                    } else activeRootPath
+                    currentPath = target
+                    query = ""
+                    deepSearch = false
+                    activeTab = AppTab.BROWSE
+                },
+                onOpenClean = { activeTab = AppTab.CLEAN },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else if (activeTab == AppTab.CLEAN) {
+            CleanDashboardScreen(
+                scanSummary = categoryScanSummary,
+                cleanerResult = cleanerResult,
+                scanning = cleanerScanning,
+                onRunSmartScan = {
+                    cleanerScanning = true
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { CleanerModule.scan(activeRootPath) }
+                        val cat = withContext(Dispatchers.IO) { CategoryScanner.scan(activeRootPath) }
+                        cleanerResult = res
+                        categoryScanSummary = cat
+                        cleanerScanning = false
+                    }
+                },
+                onCleanNow = {
+                    val res = cleanerResult ?: return@CleanDashboardScreen
+                    scope.launch {
+                        val summary = withContext(Dispatchers.IO) {
+                            CleanerModule.clean(res, deleteTemp = true, deleteZeroByte = true, deleteEmptyFolders = true)
+                        }
+                        cleanerResult = CleanerScanResult()
+                        refreshTick++
+                        Toast.makeText(
+                            context,
+                            "Cleaned ${summary.deletedFiles} files & ${summary.deletedFolders} folders",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                onSearchClick = { activeTab = AppTab.BROWSE },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else if (activeTab == AppTab.VAULT) {
+            VaultDashboardScreen(
+                onOpenVaultFolder = { path ->
+                    currentPath = path
+                    query = ""
+                    deepSearch = false
+                    activeTab = AppTab.BROWSE
+                },
+                modifier = Modifier.padding(innerPadding)
             )
         } else {
             Column(
@@ -701,7 +865,8 @@ private fun RustyFilesScreen(
                     } else if (isGrid) {
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val cellMinWidth = (folderIconSizeDp + 22f).coerceAtLeast(56f)
-                            val cols = ((maxWidth.value - 12f) / cellMinWidth).toInt().coerceIn(3, 6)
+                            val maxSafeCols = ((maxWidth.value - 12f) / cellMinWidth).toInt().coerceIn(3, 6)
+                            val cols = gridColumns.coerceIn(3, maxSafeCols)
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols),
                                 modifier = Modifier.fillMaxSize(),
@@ -1671,184 +1836,6 @@ private fun RustyFilesScreen(
                     ) { Text("Rescan") }
                     TextButton(onClick = { showAnalyzer = false }) { Text("Close") }
                 }
-            }
-        )
-    }
-
-    // Settings Dialog: Folder Icon Color Picker (8 colors) + Developer Info (Alok Kumar)
-    if (showSettings) {
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("Settings & Developer") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Folder Icon Color (8 Options)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    val firstRow = FolderColorOptions.take(4)
-                    val secondRow = FolderColorOptions.drop(4)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        firstRow.forEach { opt ->
-                            FolderColorSwatch(
-                                color = opt.color,
-                                selected = folderColorId == opt.id,
-                                onClick = {
-                                    folderColorId = opt.id
-                                    prefs.edit().putString("folder_color", opt.id).apply()
-                                }
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        secondRow.forEach { opt ->
-                            FolderColorSwatch(
-                                color = opt.color,
-                                selected = folderColorId == opt.id,
-                                onClick = {
-                                    folderColorId = opt.id
-                                    prefs.edit().putString("folder_color", opt.id).apply()
-                                }
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    // Folder Size Ruler Adjuster with live preview
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "Folder Size Ruler",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            "${folderIconSizeDp.toInt()} dp",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = activeFolderColor
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(60.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            FolderGlyph(
-                                tint = activeFolderColor,
-                                size = folderIconSizeDp.coerceAtMost(58f).dp
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Slider(
-                                value = folderIconSizeDp,
-                                onValueChange = { next ->
-                                    folderIconSizeDp = next
-                                    prefs.edit().putFloat("folder_icon_size", next).apply()
-                                },
-                                valueRange = 32f..72f,
-                                steps = 7,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = activeFolderColor,
-                                    activeTrackColor = activeFolderColor
-                                )
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("│ 32", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("│ 44", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("│ 56", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("72 │", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Text(
-                        "Features & Add-ons",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            onClick = {
-                                showSettings = false
-                                ferrySendTarget = null
-                                showFerryDialog = true
-                            }
-                        ) {
-                            Text("Ferry • Local Sharing", fontSize = 12.sp)
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Text(
-                        "Developer Options",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "आलोक कुमार",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "qty143911@gmail.com",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable {
-                                    try {
-                                        val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:qty143911@gmail.com"))
-                                        context.startActivity(mail)
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, "qty143911@gmail.com", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            )
-                            Text(
-                                text = "RustyFiles Android · UniFFI Rust Core",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSettings = false }) { Text("Done") }
             }
         )
     }
