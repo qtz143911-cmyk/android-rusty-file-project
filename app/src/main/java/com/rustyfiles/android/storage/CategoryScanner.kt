@@ -4,12 +4,13 @@ import androidx.compose.ui.graphics.Color
 import java.io.File
 
 enum class MediaCategory(val label: String, val color: Color, val targetFolder: String) {
-    IMAGES("Images", Color(0xFFEC4899), "Pictures"),
-    VIDEOS("Videos", Color(0xFF8B5CF6), "Movies"),
-    AUDIO("Audio", Color(0xFFF97316), "Music"),
-    DOCUMENTS("Documents", Color(0xFF3B82F6), "Documents"),
-    APKS("APKs", Color(0xFF10B981), "Download"),
-    ARCHIVES("Archives", Color(0xFFEAB308), "Download"),
+    IMAGES("Images", Color(0xFFF9A8B8), "Pictures"),
+    VIDEOS("Videos", Color(0xFFFCA58A), "Movies"),
+    AUDIO("Audio", Color(0xFFC4B5FD), "Music"),
+    DOCUMENTS("Documents", Color(0xFF93C5FD), "Documents"),
+    PDFS("PDFs", Color(0xFFFCD0A1), "Documents"),
+    APKS("APKs", Color(0xFF7CE0CE), "Download"),
+    ARCHIVES("Archives", Color(0xFFFCD36D), "Download"),
     OTHERS("Others", Color(0xFF64748B), "")
 }
 
@@ -40,13 +41,14 @@ object CategoryScanner {
     private val imageExts = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "jxl", "svg")
     private val videoExts = setOf("mp4", "mkv", "mov", "avi", "webm", "m4v", "3gp")
     private val audioExts = setOf("mp3", "flac", "wav", "ogg", "opus", "m4a", "aac")
-    private val docExts = setOf("pdf", "txt", "md", "doc", "docx", "odt", "rtf", "csv", "xls", "xlsx", "ppt", "pptx")
+    private val docExts = setOf("txt", "md", "doc", "docx", "odt", "rtf", "csv", "xls", "xlsx", "ppt", "pptx")
     private val apkExts = setOf("apk", "apks", "xapk")
     private val archiveExts = setOf("zip", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "rar", "iso")
 
     fun classify(fileName: String): MediaCategory {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return when (ext) {
+            "pdf" -> MediaCategory.PDFS
             in imageExts -> MediaCategory.IMAGES
             in videoExts -> MediaCategory.VIDEOS
             in audioExts -> MediaCategory.AUDIO

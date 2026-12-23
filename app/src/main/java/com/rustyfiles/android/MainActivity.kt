@@ -717,10 +717,29 @@ private fun RustyFilesScreen(
                 onOpenStorage = {
                     activeTab = AppTab.BROWSE
                 },
+                onOpenFolder = { folderPath ->
+                    currentPath = folderPath
+                    query = ""
+                    deepSearch = false
+                    activeTab = AppTab.BROWSE
+                },
                 onOpenCategory = { cat ->
                     activeCategory = cat
                 },
                 onOpenClean = { activeTab = AppTab.CLEAN },
+                onOpenVault = { activeTab = AppTab.VAULT },
+                onOpenToolbox = { activeTab = AppTab.TOOLS },
+                onOpenFerry = {
+                    ferrySendTarget = null
+                    showFerryDialog = true
+                },
+                onOpenScanner = {
+                    try {
+                        context.startActivity(Intent("com.google.android.gms.mlkit.vision.BARCODE_SCANNER"))
+                    } catch (_: Exception) {
+                        activeTab = AppTab.TOOLS
+                    }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
         } else if (activeTab == AppTab.CLEAN) {
