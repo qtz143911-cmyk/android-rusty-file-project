@@ -42,7 +42,8 @@ enum class AppTab(val label: String) {
     HOME("Home"),
     BROWSE("Browse"),
     CLEAN("Clean"),
-    VAULT("Vault")
+    VAULT("Vault"),
+    TOOLS("Tools")
 }
 
 @Composable
@@ -92,7 +93,7 @@ fun AppBottomNavBar(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(pillBg)
-                            .padding(horizontal = 18.dp, vertical = 5.dp),
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         BottomNavGlyph(tab = tab, tint = tint, filled = selected)
@@ -100,7 +101,7 @@ fun AppBottomNavBar(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = tab.label,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         color = tint
                     )
@@ -112,7 +113,7 @@ fun AppBottomNavBar(
 
 @Composable
 private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
-    Canvas(modifier = Modifier.size(22.dp)) {
+    Canvas(modifier = Modifier.size(21.dp)) {
         val w = size.width
         val h = size.height
         val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -145,7 +146,6 @@ private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
                 if (filled) drawPath(p, color = tint) else drawPath(p, color = tint, style = stroke)
             }
             AppTab.CLEAN -> {
-                // Broom / sweep icon matching reference screenshot
                 drawLine(tint, Offset(w * 0.50f, h * 0.12f), Offset(w * 0.50f, h * 0.46f), strokeWidth = stroke.width, cap = StrokeCap.Round)
                 drawRoundRect(
                     color = tint,
@@ -177,6 +177,35 @@ private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
                     close()
                 }
                 if (filled) drawPath(p, color = tint) else drawPath(p, color = tint, style = stroke)
+            }
+            AppTab.TOOLS -> {
+                // Toolbox briefcase handle
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.34f, h * 0.16f),
+                    size = Size(w * 0.32f, h * 0.20f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+                    style = stroke
+                )
+                // Briefcase body
+                if (filled) {
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = Offset(w * 0.12f, h * 0.32f),
+                        size = Size(w * 0.76f, h * 0.52f),
+                        cornerRadius = CornerRadius(w * 0.10f, w * 0.10f)
+                    )
+                    drawLine(Color(0xFF11111B), Offset(w * 0.12f, h * 0.54f), Offset(w * 0.88f, h * 0.54f), strokeWidth = w * 0.07f)
+                } else {
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = Offset(w * 0.12f, h * 0.32f),
+                        size = Size(w * 0.76f, h * 0.52f),
+                        cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                        style = stroke
+                    )
+                    drawLine(tint, Offset(w * 0.12f, h * 0.54f), Offset(w * 0.88f, h * 0.54f), strokeWidth = stroke.width)
+                }
             }
         }
     }

@@ -144,6 +144,7 @@ import com.rustyfiles.android.ui.CleanDashboardScreen
 import com.rustyfiles.android.ui.FullSettingsScreen
 import com.rustyfiles.android.ui.GlassFloatingDock
 import com.rustyfiles.android.ui.HomeDashboardScreen
+import com.rustyfiles.android.ui.ToolboxScreen
 import com.rustyfiles.android.ui.VaultDashboardScreen
 import androidx.compose.runtime.mutableLongStateOf
 import com.rustyfiles.android.ui.CategoryFilesScreen
@@ -763,6 +764,13 @@ private fun RustyFilesScreen(
                     deepSearch = false
                     activeTab = AppTab.BROWSE
                 },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else if (activeTab == AppTab.TOOLS) {
+            ToolboxScreen(
+                rootPath = activeRootPath,
+                onBack = { activeTab = AppTab.HOME },
+                onRefreshStorage = { refreshTick++ },
                 modifier = Modifier.padding(innerPadding)
             )
         } else {

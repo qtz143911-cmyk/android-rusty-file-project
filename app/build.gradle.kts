@@ -52,4 +52,6 @@ dependencies {
 
     // JNA runtime required by UniFFI-generated Kotlin bindings (rf_android_ffi.kt)
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+
+    testImplementation("junit:junit:4.13.2")
 }
