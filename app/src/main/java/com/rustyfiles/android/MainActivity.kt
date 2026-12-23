@@ -142,6 +142,7 @@ import com.rustyfiles.android.ui.AppTab
 import com.rustyfiles.android.ui.AppThemeMode
 import com.rustyfiles.android.ui.CleanDashboardScreen
 import com.rustyfiles.android.ui.FullSettingsScreen
+import com.rustyfiles.android.ui.GlassFloatingDock
 import com.rustyfiles.android.ui.HomeDashboardScreen
 import com.rustyfiles.android.ui.VaultDashboardScreen
 import androidx.compose.runtime.mutableLongStateOf
@@ -2403,122 +2404,15 @@ private fun QuickControlBar(
     onToggleTheme: () -> Unit,
     onExit: () -> Unit
 ) {
-    var refreshSpinCount by remember { mutableIntStateOf(0) }
-    val refreshRotation by animateFloatAsState(
-        targetValue = refreshSpinCount * 360f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "refresh_spin"
+    GlassFloatingDock(
+        canGoBack = canGoBack,
+        isDarkTheme = isDarkTheme,
+        onBack = onBack,
+        onHome = onHome,
+        onRefresh = onRefresh,
+        onToggleTheme = onToggleTheme,
+        onExit = onExit
     )
-    val themeRotation by animateFloatAsState(
-        targetValue = if (isDarkTheme) 0f else 180f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "theme_spin"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(MaterialTheme.colorScheme.primary)
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CircleControlButton(
-                symbol = "←",
-                label = "Back",
-                circleColor = Color(0xFF2563EB),
-                enabled = canGoBack,
-                onClick = onBack
-            )
-            CircleControlButton(
-                symbol = "⌂",
-                label = "Home",
-                circleColor = Color(0xFF7C3AED),
-                enabled = true,
-                onClick = onHome
-            )
-            CircleControlButton(
-                symbol = "↻",
-                label = "Refresh",
-                circleColor = Color(0xFF059669),
-                enabled = true,
-                iconRotation = refreshRotation,
-                onClick = {
-                    refreshSpinCount++
-                    onRefresh()
-                }
-            )
-            CircleControlButton(
-                symbol = if (isDarkTheme) "☀" else "☾",
-                label = if (isDarkTheme) "Light" else "Dark",
-                circleColor = Color(0xFFD97706),
-                enabled = true,
-                iconRotation = themeRotation,
-                onClick = onToggleTheme
-            )
-            CircleControlButton(
-                symbol = "⏻",
-                label = "Exit",
-                circleColor = Color(0xFFDC2626),
-                enabled = true,
-                onClick = onExit
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
-}
-
-@Composable
-private fun CircleControlButton(
-    symbol: String,
-    label: String,
-    circleColor: Color,
-    enabled: Boolean,
-    iconRotation: Float = 0f,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .alpha(if (enabled) 1f else 0.38f)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(circleColor)
-                .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = symbol,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.rotate(iconRotation)
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
-    }
 }
 
 @Composable
