@@ -134,27 +134,27 @@ fun HomeDashboardScreen(
             )
         }
 
-        // Internal Storage Ring Card matching reference screenshot
+        // Internal Storage Ring Card (larger DPI & Purple-to-Blue accent)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF1D1836).copy(alpha = if (MaterialTheme.colorScheme.background == Color.White || MaterialTheme.colorScheme.background == Color(0xFFF5F6FA)) 0.08f else 0.92f))
+                .border(1.5.dp, Color(0xFF7C3AED).copy(alpha = 0.55f), RoundedCornerShape(24.dp))
                 .clickable { onOpenStorage() }
-                .padding(20.dp),
+                .padding(horizontal = 20.dp, vertical = 22.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
+            horizontalArrangement = Arrangement.spacedBy(22.dp)
         ) {
+            val purpleAccent = Color(0xFF7C3AED)
+            val blueAccent = Color(0xFF2563EB)
             Box(
-                modifier = Modifier.size(124.dp),
+                modifier = Modifier.size(142.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                val primaryColor = MaterialTheme.colorScheme.primary
-                val secondaryColor = Color(0xFF06B6D4)
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeWidth = 12.dp.toPx()
+                    val strokeWidth = 15.dp.toPx()
                     val inset = strokeWidth / 2f
                     val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                     drawArc(
@@ -168,7 +168,7 @@ fun HomeDashboardScreen(
                     )
                     drawArc(
                         brush = Brush.sweepGradient(
-                            colors = listOf(primaryColor, secondaryColor, primaryColor)
+                            colors = listOf(purpleAccent, blueAccent, Color(0xFF8B5CF6), purpleAccent)
                         ),
                         startAngle = -90f,
                         sweepAngle = 360f * animatedRatio,
@@ -181,13 +181,14 @@ fun HomeDashboardScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "$usedPct%",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 29.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "used",
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -196,26 +197,28 @@ fun HomeDashboardScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = primaryVolume?.label ?: "Internal storage",
-                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = formatCompactGb(free),
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    fontSize = 31.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF7C3AED)
                 )
                 Text(
                     text = "free",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "${formatCompactGb(used)} of ${formatCompactGb(total)} used",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

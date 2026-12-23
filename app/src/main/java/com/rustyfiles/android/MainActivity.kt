@@ -324,8 +324,10 @@ private fun RustyFilesScreen(
     var permanentDeleteTarget by remember { mutableStateOf<FileRow?>(null) }
     var deleting by remember { mutableStateOf(false) }
 
-    // Copy & Cut module state
+    // Copy & Cut module state (supports single and multi-file category batches)
     var clipboard by remember { mutableStateOf<TransferClipboard?>(null) }
+    var batchClipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    var batchClipboardMode by remember { mutableStateOf(TransferMode.COPY) }
     var transferActive by remember { mutableStateOf(false) }
     var transferProgress by remember { mutableStateOf<TransferProgress?>(null) }
 
@@ -618,7 +620,87 @@ private fun RustyFilesScreen(
             CategoryFilesScreen(
                 category = cat,
                 files = categoryScanSummary.filesByCategory[cat] ?: emptyList(),
+                clipboardLabel = clipboard?.let { "${it.mode.label}: ${it.name}" },
                 onBack = { activeCategory = null },
+                onCopyFiles = { selected ->
+                    val first = selected.firstOrNull() ?: return@CategoryFilesScreen
+                    batchClipboardFiles = selected
+                    batchClipboardMode = TransferMode.COPY
+                    clipboard = TransferClipboard(
+                        sourcePath = first.absolutePath,
+                        name = if (selected.size == 1) first.name else "${selected.size} files",
+                        isDir = false,
+                        mode = TransferMode.COPY
+                    )
+                    Toast.makeText(
+                        context,
+                        "Copied ${if (selected.size == 1) first.name else "${selected.size} files"} — tap Paste or open Browse",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onCutFiles = { selected ->
+                    val first = selected.firstOrNull() ?: return@CategoryFilesScreen
+                    batchClipboardFiles = selected
+                    batchClipboardMode = TransferMode.CUT
+                    clipboard = TransferClipboard(
+                        sourcePath = first.absolutePath,
+                        name = if (selected.size == 1) first.name else "${selected.size} files",
+                        isDir = false,
+                        mode = TransferMode.CUT
+                    )
+                    Toast.makeText(
+                        context,
+                        "Cut ${if (selected.size == 1) first.name else "${selected.size} files"} — tap Paste or open Browse",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onPasteHere = {
+                    val destDir = if (cat.targetFolder.isNotBlank()) {
+                        File(activeRootPath, cat.targetFolder).apply { mkdirs() }
+                    } else File(activeRootPath)
+                    val batch = batchClipboardFiles
+                    if (batch.size > 1) {
+                        val mode = batchClipboardMode
+                        scope.launch {
+                            var done = 0
+                            withContext(Dispatchers.IO) {
+                                batch.forEach { src ->
+                                    runCatching {
+                                        FileTransferManager.executeTransfer(
+                                            TransferClipboard(src.absolutePath, src.name, src.isDirectory, mode),
+                                            destDir.absolutePath
+                                        )
+                                        done++
+                                    }
+                                }
+                            }
+                            batchClipboardFiles = emptyList()
+                            clipboard = null
+                            categoryScanSummary = withContext(Dispatchers.IO) { CategoryScanner.scan(activeRootPath) }
+                            refreshTick++
+                            Toast.makeText(context, "${mode.label}: $done file(s) to ${destDir.name}", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        val clip = clipboard ?: return@CategoryFilesScreen
+                        batchClipboardFiles = emptyList()
+                        startTransfer(clip, destDir.absolutePath, destDir.name.ifBlank { "Storage" })
+                    }
+                },
+                onDeleteFiles = { toDelete ->
+                    scope.launch {
+                        val deletedCount = withContext(Dispatchers.IO) {
+                            var count = 0
+                            toDelete.forEach { file ->
+                                if (deletePermanentlyNoResidue(context, file) > 0) count++
+                            }
+                            count
+                        }
+                        val updated = withContext(Dispatchers.IO) { CategoryScanner.scan(activeRootPath) }
+                        categoryScanSummary = updated
+                        refreshTick++
+                        Toast.makeText(context, "Deleted $deletedCount file(s)", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
         } else if (activeTab == AppTab.HOME) {
@@ -2049,23 +2131,23 @@ private fun StorageVolumeSwitcher(
                 VolumeKind.USB_OR_OTHER -> "EXT"
             }
             val badgeColor = when (vol.kind) {
-                VolumeKind.INTERNAL -> SkyAccent
-                VolumeKind.SD_CARD -> Color(0xFF4ADE80)
-                VolumeKind.USB_OR_OTHER -> Color(0xFFFBBF24)
+                VolumeKind.INTERNAL -> Color(0xFF7C3AED)
+                VolumeKind.SD_CARD -> Color(0xFF10B981)
+                VolumeKind.USB_OR_OTHER -> Color(0xFF2563EB)
             }
 
             Card(
                 modifier = Modifier
                     .then(
-                        if (volumes.size == 1) Modifier.fillParentMaxWidth(0.94f)
-                        else Modifier.fillParentMaxWidth(0.76f)
+                        if (volumes.size == 1) Modifier.fillParentMaxWidth(0.95f)
+                        else Modifier.fillParentMaxWidth(0.80f)
                     )
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable { onSelectVolume(vol) },
-                shape = RoundedCornerShape(10.dp),
-                border = if (selected) BorderStroke(1.dp, badgeColor.copy(alpha = 0.8f)) else null,
+                shape = RoundedCornerShape(14.dp),
+                border = if (selected) BorderStroke(1.5.dp, badgeColor.copy(alpha = 0.85f)) else null,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = if (selected) badgeColor.copy(alpha = 0.14f)
                     else MaterialTheme.colorScheme.surfaceContainer
                 )
             ) {
@@ -2073,34 +2155,35 @@ private fun StorageVolumeSwitcher(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(5.dp),
-                            color = badgeColor.copy(alpha = 0.2f)
+                            shape = RoundedCornerShape(6.dp),
+                            color = badgeColor.copy(alpha = 0.24f)
                         ) {
                             Text(
                                 text = badgeText,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                fontSize = 8.5.sp,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = badgeColor
                             )
                         }
                         Text(
                             text = vol.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "${formatSize(vol.freeBytes)} free · $pct%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color(0xFF3B82F6) else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
@@ -2108,9 +2191,9 @@ private fun StorageVolumeSwitcher(
                         progress = { ratio },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(2.5.dp),
+                            .height(5.dp),
                         color = badgeColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        trackColor = Color(0xFF2563EB).copy(alpha = 0.20f)
                     )
                 }
             }
