@@ -498,6 +498,12 @@ private fun RustyFilesScreen(
                         canGoBack = canGoUp,
                         isDarkTheme = isDarkTheme,
                         onBack = navigateBack,
+                        onHome = {
+                            currentPath = activeRootPath
+                            query = ""
+                            deepSearch = false
+                            refreshTick++
+                        },
                         onRefresh = {
                             refreshTick++
                             Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
@@ -2284,6 +2290,7 @@ private fun QuickControlBar(
     canGoBack: Boolean,
     isDarkTheme: Boolean,
     onBack: () -> Unit,
+    onHome: () -> Unit,
     onRefresh: () -> Unit,
     onToggleTheme: () -> Unit,
     onExit: () -> Unit
@@ -2314,7 +2321,7 @@ private fun QuickControlBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2324,6 +2331,13 @@ private fun QuickControlBar(
                 circleColor = Color(0xFF2563EB),
                 enabled = canGoBack,
                 onClick = onBack
+            )
+            CircleControlButton(
+                symbol = "⌂",
+                label = "Home",
+                circleColor = Color(0xFF7C3AED),
+                enabled = true,
+                onClick = onHome
             )
             CircleControlButton(
                 symbol = "↻",
