@@ -2923,7 +2923,7 @@ private fun AppHeader(
                                 .size(7.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (backendName.startsWith("Rust")) Color(0xFF10B981)
+                                    if (backendName.startsWith("Rust") || backendName.contains("Ready")) Color(0xFF10B981)
                                     else Color(0xFFF59E0B)
                                 )
                         )

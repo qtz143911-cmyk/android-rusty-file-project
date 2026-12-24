@@ -135,10 +135,12 @@ class UniFfiRustBridge : RustCoreBridge {
 }
 
 /**
- * Pure JVM fallback used only if `librf_android_ffi.so` cannot be loaded at runtime.
+ * Pure Kotlin/JVM engine used whenever `librf_android_ffi.so` is not packaged.
+ * Provides working recursive search, ZIP archive inspection/extraction (with zip-slip guard),
+ * and batch rename preview so core file operations work without the optional Rust `.so`.
  */
 class LocalFallbackBridge : RustCoreBridge {
-    override val backendName: String = "JVM Fallback (native lib unavailable)"
+    override val backendName: String = "Android JVM Engine (Ready)"
 
     override fun listDir(
         path: String,
@@ -170,17 +172,124 @@ class LocalFallbackBridge : RustCoreBridge {
         return filtered.sortedWith(nameCmp)
     }
 
-    override fun search(root: String, query: String, showHidden: Boolean): List<FileRow> = emptyList()
-    override fun isArchive(path: String): Boolean = false
-    override fun listArchive(path: String, password: String?): List<FileRow> = emptyList()
-    override fun extractArchive(archivePath: String, destDir: String, password: String?): Long = 0L
-    override fun renamePreview(names: List<String>, prefix: String, suffix: String): List<RenameOutcome> = emptyList()
+    override fun search(root: String, query: String, showHidden: Boolean): List<FileRow> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val rootDir = File(root)
+        if (!rootDir.exists() || !rootDir.isDirectory) return emptyList()
+
+        val results = mutableListOf<FileRow>()
+        val visited = mutableSetOf<String>()
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue.add(rootDir to 0)
+
+        while (queue.isNotEmpty() && results.size < 500) {
+            val (dir, depth) = queue.removeFirst()
+            if (depth > 8) continue
+            val canon = try { dir.canonicalPath } catch (_: Exception) { dir.absolutePath }
+            if (!visited.add(canon)) continue
+            val children = dir.listFiles() ?: continue
+            for (f in children) {
+                val hidden = f.isHidden || f.name.startsWith(".")
+                if (!showHidden && hidden) continue
+                if (f.name.lowercase().contains(q)) {
+                    results.add(
+                        FileRow(
+                            name = f.name,
+                            ext = if (f.isDirectory) "" else f.extension.lowercase(),
+                            isDir = f.isDirectory,
+                            size = if (f.isDirectory) 0L else f.length(),
+                            modifiedMs = f.lastModified(),
+                            isHidden = hidden
+                        )
+                    )
+                    if (results.size >= 500) break
+                }
+                if (f.isDirectory && depth < 8) {
+                    queue.add(f to (depth + 1))
+                }
+            }
+        }
+        return results
+    }
+
+    override fun isArchive(path: String): Boolean {
+        val ext = File(path).extension.lowercase()
+        return ext == "zip" || ext == "jar"
+    }
+
+    override fun listArchive(path: String, password: String?): List<FileRow> {
+        if (!isArchive(path)) return emptyList()
+        return try {
+            java.util.zip.ZipFile(File(path)).use { zip ->
+                zip.entries().asSequence().take(1000).map { entry ->
+                    FileRow(
+                        name = entry.name,
+                        ext = if (entry.isDirectory) "" else entry.name.substringAfterLast('.', "").lowercase(),
+                        isDir = entry.isDirectory,
+                        size = entry.size.coerceAtLeast(0L),
+                        modifiedMs = entry.time.coerceAtLeast(0L),
+                        isHidden = false
+                    )
+                }.toList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    override fun extractArchive(archivePath: String, destDir: String, password: String?): Long {
+        if (!isArchive(archivePath)) return 0L
+        val outRoot = File(destDir).apply { mkdirs() }
+        val canonicalRoot = outRoot.canonicalPath + File.separator
+        var count = 0L
+        java.util.zip.ZipFile(File(archivePath)).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                val outFile = File(outRoot, entry.name)
+                val canonicalOut = outFile.canonicalPath
+                // Zip-slip path traversal guard
+                if (!canonicalOut.startsWith(canonicalRoot) && canonicalOut != outRoot.canonicalPath) {
+                    continue
+                }
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    zip.getInputStream(entry).use { input ->
+                        outFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
+    override fun renamePreview(names: List<String>, prefix: String, suffix: String): List<RenameOutcome> {
+        return names.map { name ->
+            val dot = name.lastIndexOf('.')
+            val newName = if (dot > 0) {
+                "${prefix}${name.substring(0, dot)}${suffix}${name.substring(dot)}"
+            } else {
+                "${prefix}${name}${suffix}"
+            }
+            RenameOutcome(
+                name = newName,
+                error = null
+            )
+        }
+    }
+
     override fun renamePlan(pairs: List<RenameStep>): List<RenameStep> = pairs
 }
 
+private const val NATIVE_LIB_NAME = "rf_android_ffi"
+
 fun createDefaultBridge(): RustCoreBridge {
     return try {
-        System.loadLibrary("rf_android_ffi")
+        System.loadLibrary(NATIVE_LIB_NAME)
         UniFfiRustBridge()
     } catch (_: UnsatisfiedLinkError) {
         LocalFallbackBridge()
