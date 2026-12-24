@@ -2635,101 +2635,161 @@ private fun AppHeader(
     onOpenAnalyzer: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+    val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surfaceContainer else Color(0xFFFFFFFF)
+    val cardBorder = if (isDarkTheme) MaterialTheme.colorScheme.outlineVariant else Color(0xFFE7ECF3)
+    val chipBg = if (isDarkTheme) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF0F3F8)
+    val sparkleBg = if (isDarkTheme) Color(0xFF282B52) else Color(0xFFE7EBFF)
+    val sparkleTint = if (isDarkTheme) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(start = 12.dp, end = 12.dp, top = 36.dp, bottom = 4.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, top = 42.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clip(RoundedCornerShape(24.dp))
+                .background(cardBg)
+                .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (canGoUp) {
-                Surface(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onUp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+            // Top row: Gradient squircle folder icon + RustyFiles title + status dot/subtitle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (canGoUp) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0xFF5B73F5), Color(0xFF06B6D4))
+                                )
+                            )
+                            .clickable(onClick = onUp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             text = "←",
-                            fontSize = 20.sp,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = Color.White
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0xFF5B73F5), Color(0xFF06B6D4))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FolderGlyph(tint = Color.White, size = 26.dp)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "RustyFiles",
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (backendName.startsWith("Rust")) Color(0xFF10B981)
+                                    else Color(0xFFF59E0B)
+                                )
+                        )
+                        Text(
+                            text = backendName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            lineHeight = 14.sp,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(dualToneGradient(isDarkTheme)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    FolderGlyph(tint = Color.White, size = 22.dp)
-                }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "RustyFiles",
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (backendName.startsWith("Rust")) Color(0xFF4ADE80)
-                                else Color(0xFFFBBF24)
-                            )
-                    )
-                    Text(
-                        text = backendName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+
+            // Bottom row: 4 friendly tonal squircle action buttons
             if (granted) {
-                HeaderActionChip(if (gridView) "≡" else "⊞", onClick = onToggleView)
-                HeaderActionChip("◔", onClick = onOpenAnalyzer)
-                HeaderActionChip("✦", onClick = onOpenCleaner)
-                HeaderActionChip("⚙", onClick = onOpenSettings)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HeaderActionChip(
+                        symbol = if (gridView) "≡" else "⊞",
+                        containerColor = chipBg,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        onClick = onToggleView
+                    )
+                    HeaderActionChip(
+                        symbol = "◔",
+                        containerColor = chipBg,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        onClick = onOpenAnalyzer
+                    )
+                    HeaderActionChip(
+                        symbol = "✦",
+                        containerColor = sparkleBg,
+                        contentColor = sparkleTint,
+                        onClick = onOpenCleaner
+                    )
+                    HeaderActionChip(
+                        symbol = "⚙",
+                        containerColor = chipBg,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        onClick = onOpenSettings
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HeaderActionChip(symbol: String, onClick: () -> Unit) {
+private fun HeaderActionChip(
+    symbol: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit
+) {
     Surface(
         modifier = Modifier
-            .padding(horizontal = 3.dp)
-            .size(36.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(46.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = symbol,
-                fontSize = 16.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = contentColor
             )
         }
     }

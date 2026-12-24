@@ -92,136 +92,195 @@ fun HomeDashboardScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Expressive Sage Green Storage Card with Wavy/Scalloped Progress Ring
+        // Expressive Pill (Refined Original) Internal Storage Card
+        val freeGbWhole = (free / (1024.0 * 1024.0 * 1024.0)).toInt().coerceAtLeast(0)
+        val totalGbWhole = (total / (1024.0 * 1024.0 * 1024.0)).toInt().coerceAtLeast(0)
+        val limeAccent = Color(0xFFDCFA63)
+        val forestDark = Color(0xFF1A3D1C)
+        val forestTrack = Color(0xFF112713)
+        val textDark = Color(0xFF142B16)
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF90C689))
+                .background(forestDark)
                 .clickable { onOpenStorage() }
         ) {
-            // Subtle organic background corner accent
+            // Subtle lighter green organic corner circle accent
             Canvas(modifier = Modifier.matchParentSize()) {
                 drawCircle(
-                    color = Color(0xFF9FD196).copy(alpha = 0.55f),
-                    radius = size.height * 0.62f,
-                    center = Offset(size.width * 0.94f, size.height * 0.14f)
-                )
-                drawCircle(
-                    color = Color(0xFF83B97C).copy(alpha = 0.45f),
-                    radius = size.height * 0.48f,
-                    center = Offset(size.width * 0.08f, size.height * 0.96f)
+                    color = Color(0xFF28582B),
+                    radius = size.height * 0.56f,
+                    center = Offset(size.width * 0.86f, size.height * 0.10f)
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Wavy circular gauge
-                Box(
-                    modifier = Modifier.size(126.dp),
-                    contentAlignment = Alignment.Center
+                // Top row: INTERNAL STORAGE + used/total on left, rounded FREE GB badge on right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokePx = 7.5.dp.toPx()
-                        val radius = (size.minDimension / 2f) - strokePx - 4.dp.toPx()
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-
-                        // Muted dark sage background circle track
-                        drawCircle(
-                            color = Color(0xFF5A7E56),
-                            radius = radius,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = strokePx)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = (primaryVolume?.label ?: "Internal Storage").uppercase(Locale.US),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            color = Color(0xFFC5E88D)
                         )
-
-                        // Wavy lime-yellow progress arc
-                        val sweepDeg = 360f * animatedRatio
-                        if (sweepDeg > 2f) {
-                            val wavePath = Path()
-                            val steps = 120
-                            val amp = 3.2.dp.toPx()
-                            val waves = 18f
-                            for (i in 0..steps) {
-                                val t = i.toFloat() / steps
-                                val angleDeg = -90f + sweepDeg * t
-                                val rad = angleDeg * (PI / 180.0)
-                                val rWave = radius + sin(angleDeg * waves * (PI / 180.0)).toFloat() * amp
-                                val x = cx + cos(rad).toFloat() * rWave
-                                val y = cy + sin(rad).toFloat() * rWave
-                                if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-                            }
-                            drawPath(
-                                path = wavePath,
-                                color = Color(0xFFDFEE6A),
-                                style = Stroke(
-                                    width = strokePx + 1.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = formatCompactGb(used),
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "of ${totalGbWhole} GB",
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF9EC09F),
+                                modifier = Modifier.padding(bottom = 5.dp)
                             )
                         }
                     }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Rounded badge showing free GB
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF2E5F32).copy(alpha = 0.85f))
+                            .border(1.dp, Color(0xFF47824B), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
-                            text = formatWholeGb(free),
+                            text = "$freeGbWhole",
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF142112)
+                            color = limeAccent,
+                            lineHeight = 22.sp
                         )
                         Text(
-                            text = "free",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF1F331C)
+                            text = "GB FREE",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = Color.White
                         )
                     }
                 }
 
-                // Right column info + "Free up space" pill button
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = primaryVolume?.label ?: "Internal storage",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF162614)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = formatCompactGb(used),
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF101D0F)
-                    )
-                    Text(
-                        text = "of ${formatWholeGb(total)} · $usedPct% used",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF1D301A)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Box(
+                // Pill progress bar with dark indicator dot near the end of fill
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Canvas(
                         modifier = Modifier
+                            .fillMaxWidth()
+                            .height(18.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xFFDFEE6A))
-                            .clickable { onOpenClean() }
-                            .padding(horizontal = 18.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
+                    ) {
+                        val h = size.height
+                        val w = size.width
+                        val radius = CornerRadius(h / 2f, h / 2f)
+                        drawRoundRect(
+                            color = forestTrack,
+                            topLeft = Offset.Zero,
+                            size = size,
+                            cornerRadius = radius
+                        )
+                        val fillFraction = animatedRatio.coerceIn(0f, 1f)
+                        val minFillPx = h * 1.15f
+                        val fillW = (w * fillFraction).coerceAtLeast(if (used > 0L) minFillPx else 0f)
+                        if (fillW > 0f) {
+                            drawRoundRect(
+                                color = limeAccent,
+                                topLeft = Offset.Zero,
+                                size = Size(fillW, h),
+                                cornerRadius = radius
+                            )
+                            val dotX = (fillW - h * 0.52f).coerceAtLeast(h * 0.5f)
+                            drawCircle(
+                                color = textDark,
+                                radius = h * 0.19f,
+                                center = Offset(dotX, h / 2f)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Free up space",
-                            fontSize = 12.5.sp,
+                            text = "0 GB",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF91B493)
+                        )
+                        Text(
+                            text = "$usedPct% used",
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF18240E),
-                            maxLines = 1
+                            color = limeAccent
+                        )
+                        Text(
+                            text = "$totalGbWhole GB",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF91B493)
                         )
                     }
+                }
+
+                // Full-width bright lime pill CTA button with lightning bolt icon
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(limeAccent)
+                        .clickable { onOpenClean() },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Canvas(modifier = Modifier.size(16.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val bolt = Path().apply {
+                            moveTo(w * 0.58f, h * 0.08f)
+                            lineTo(w * 0.16f, h * 0.56f)
+                            lineTo(w * 0.48f, h * 0.56f)
+                            lineTo(w * 0.40f, h * 0.92f)
+                            lineTo(w * 0.84f, h * 0.42f)
+                            lineTo(w * 0.52f, h * 0.42f)
+                            close()
+                        }
+                        drawPath(
+                            path = bolt,
+                            color = textDark,
+                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = "Free up space",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textDark
+                    )
                 }
             }
         }
