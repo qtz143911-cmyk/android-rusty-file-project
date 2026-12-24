@@ -53,5 +53,13 @@ dependencies {
     // JNA runtime required by UniFFI-generated Kotlin bindings (rf_android_ffi.kt)
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 
+    // Maintained FFmpegKit for Android (16KB page-size aligned, MediaCodec + x264/x265 + full codecs)
+    val localFfmpegAar = file("libs/ffmpeg-kit-full-gpl-6.0.4.aar")
+    if (localFfmpegAar.exists()) {
+        implementation(files(localFfmpegAar))
+    } else {
+        implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl:6.0.4")
+    }
+
     testImplementation("junit:junit:4.13.2")
 }

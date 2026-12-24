@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.rustyfiles.android.toolbox.EnhancePreset
 import com.rustyfiles.android.toolbox.PinnedToolsStore
 import com.rustyfiles.android.toolbox.ToolCategory
 import com.rustyfiles.android.toolbox.ToolRunResult
@@ -120,6 +121,9 @@ fun ToolboxScreen(
     var paramInput by remember { mutableStateOf("") }
     var targetSizeValue by remember { mutableStateOf("200") }
     var targetSizeUnit by remember { mutableStateOf("KB") }
+    var enhancePreset by remember { mutableStateOf(EnhancePreset.FHD_1080P) }
+    var enhanceSharpen by remember { mutableStateOf(true) }
+    var enhanceDenoise by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var runResult by remember { mutableStateOf<ToolRunResult?>(null) }
     var pickForStartWithFile by remember { mutableStateOf(false) }
@@ -150,11 +154,20 @@ fun ToolboxScreen(
         passwordInput = ""
         targetSizeValue = "200"
         targetSizeUnit = "KB"
+        enhancePreset = EnhancePreset.FHD_1080P
+        enhanceSharpen = true
+        enhanceDenoise = false
         paramInput = when (tool.id) {
             "pdf_rotate", "vid_rotate" -> "90"
             "pdf_crop" -> "10"
             "pdf_extract_pages", "pdf_delete_pages" -> "1"
             "vid_trim", "aud_trim" -> "0-30"
+            "vid_convert" -> "mp4"
+            "aud_convert" -> "mp3"
+            "vid_compress" -> "28"
+            "vid_speed", "aud_speed" -> "1.5x"
+            "vid_volume", "aud_volume" -> "150%"
+            "vid_fit_frame" -> "16:9"
             else -> ""
         }
         runResult = null
@@ -694,6 +707,125 @@ fun ToolboxScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+                        if (tool.id == "vid_enhance") {
+                            Text(
+                                text = "Output quality (preserves aspect ratio)",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                EnhancePreset.entries.forEach { preset ->
+                                    val selected = enhancePreset == preset
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { enhancePreset = preset },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) tool.category.color else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                text = preset.shortLabel,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${preset.targetShortEdge}p",
+                                                fontSize = 9.5.sp,
+                                                color = if (selected) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { enhanceSharpen = !enhanceSharpen },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (enhanceSharpen) tool.category.color.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = if (enhanceSharpen) "✓ Sharpen ON" else "Sharpen OFF",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (enhanceSharpen) tool.category.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                                    )
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { enhanceDenoise = !enhanceDenoise },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (enhanceDenoise) tool.category.color.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = if (enhanceDenoise) "✓ Denoise ON" else "Denoise OFF",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (enhanceDenoise) tool.category.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "FFmpeg Lanczos + H.264 (CRF ${enhancePreset.crf}) · AAC ${enhancePreset.audioBitrate}",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (tool.id in setOf("vid_convert", "aud_convert", "vid_speed", "aud_speed", "vid_volume", "aud_volume", "vid_fit_frame")) {
+                            val chips = when (tool.id) {
+                                "vid_convert" -> listOf("mp4", "mkv", "mov", "webm", "avi")
+                                "aud_convert" -> listOf("mp3", "m4a", "wav", "flac", "ogg")
+                                "vid_speed", "aud_speed" -> listOf("0.5x", "1.25x", "1.5x", "2.0x")
+                                "vid_volume", "aud_volume" -> listOf("50%", "100%", "150%", "200%")
+                                else -> listOf("16:9", "9:16", "1:1")
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                chips.forEach { opt ->
+                                    val active = paramInput.equals(opt, ignoreCase = true)
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { paramInput = opt },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (active) tool.category.color else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = opt.uppercase(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (tool.id == "pho_compress") {
                             pickedFiles.firstOrNull()?.let { f ->
                                 Text(
@@ -929,10 +1061,14 @@ fun ToolboxScreen(
                             runResult = null
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
-                                    val effectiveParam = if (tool.id == "pho_compress") {
-                                        "${targetSizeValue.trim()}${targetSizeUnit}"
-                                    } else {
-                                        paramInput
+                                    val effectiveParam = when (tool.id) {
+                                        "pho_compress" -> "${targetSizeValue.trim()}${targetSizeUnit}"
+                                        "vid_enhance" -> buildString {
+                                            append(enhancePreset.id)
+                                            if (!enhanceSharpen) append(",nosharp")
+                                            if (enhanceDenoise) append(",denoise")
+                                        }
+                                        else -> paramInput
                                     }
                                     ToolboxEngine.execute(
                                         context = context,

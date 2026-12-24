@@ -18,3 +18,4 @@ local.properties
 *.jks
 *.apk
 *.aab
+app/libs/

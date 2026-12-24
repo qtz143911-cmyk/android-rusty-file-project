@@ -58,8 +58,8 @@ object ToolboxCatalog {
     private val htmlExts = setOf("html", "htm")
 
     /**
-     * All 74 tools matching the user's screenshots plus editable photo compressor:
-     * PDF (21), Video (22), Audio (10), Photos (6), To PDF (7), Privacy (3), Codes (2), Developer (3).
+     * All 75 tools matching the user's screenshots plus editable photo compressor & 1080p/2K/4K video enhancer:
+     * PDF (21), Video (23), Audio (10), Photos (6), To PDF (7), Privacy (3), Codes (2), Developer (3).
      */
     val allTools: List<ToolboxItem> = listOf(
         // ==================== PDF (21) ====================
@@ -88,41 +88,42 @@ object ToolboxCatalog {
         ToolboxItem("pdf_bookmarks", "Edit bookmarks", "Modify PDF outline/bookmark tree", ToolCategory.PDF, "Lock and details", ToolWeight.LIGHT, ToolStatus.ENGINE_REQUIRED, pdfExts, engineNote = "Modifying PDF outline objects requires a PDF parser/writer library such as PDFBox."),
         ToolboxItem("pdf_details", "Title, author & details", "Inspect PDF file details, page count & dimensions", ToolCategory.PDF, "Lock and details", ToolWeight.LIGHT, ToolStatus.READY, pdfExts),
 
-        // ==================== VIDEO (22) ====================
-        ToolboxItem("vid_compress", "Compress video", "Re-encode video to smaller bitrate", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Hardware/FFmpeg video re-encoding requires Media3 Transformer or FFmpeg."),
-        ToolboxItem("vid_convert", "Convert video", "Convert video container/codec format", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Full container/codec conversion requires FFmpeg."),
+        // ==================== VIDEO (23) ====================
+        ToolboxItem("vid_enhance", "Enhance video", "Upscale & enhance video to 1080p, 2K, or 4K via FFmpeg", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
+        ToolboxItem("vid_compress", "Compress video", "Re-encode video to smaller size (H.264 CRF)", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
+        ToolboxItem("vid_convert", "Convert video", "Convert container/codec (MP4, MKV, MOV, WEBM, AVI)", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
         ToolboxItem("vid_trim", "Trim", "Cut video between start and end seconds", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, videoExts),
         ToolboxItem("vid_split", "Split", "Split video into two clips at midpoint", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, videoExts),
         ToolboxItem("vid_to_audio", "Video to audio", "Extract original audio track from MP4 video", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, videoExts),
         ToolboxItem("vid_ringtone", "Ringtone maker", "Extract first 30s audio clip for ringtone", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, videoExts),
-        ToolboxItem("vid_volume", "Volume", "Adjust audio gain/loudness level", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Audio gain adjustment requires PCM decoding/encoding (FFmpeg)."),
-        ToolboxItem("vid_denoise", "Remove background...", "Suppress background noise from audio track", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "AI/spectral noise reduction requires native DSP or FFmpeg plugin."),
+        ToolboxItem("vid_volume", "Volume", "Adjust audio gain/loudness level via FFmpeg", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
+        ToolboxItem("vid_denoise", "Remove background...", "Suppress background noise from audio track (afftdn)", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
         ToolboxItem("vid_mute", "Remove sound", "Strip audio track cleanly using MediaMuxer", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, videoExts),
-        ToolboxItem("vid_speed", "Speed", "Change playback speed (0.5x – 2x)", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Retiming video/audio frames requires Media3 Transformer or FFmpeg."),
-        ToolboxItem("vid_resize_rotate", "Resize & rotate video", "Scale dimensions and set orientation hint", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Pixel-level video resizing requires Media3 Transformer or FFmpeg."),
+        ToolboxItem("vid_speed", "Speed", "Change playback speed (0.5x – 2x) via FFmpeg", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
+        ToolboxItem("vid_resize_rotate", "Resize & rotate video", "Scale to 1080p MP4 with FFmpeg Lanczos", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
         ToolboxItem("vid_rotate", "Rotate video", "Update video rotation metadata without re-encoding", ToolCategory.VIDEO, "", ToolWeight.LIGHT, ToolStatus.READY, videoExts),
-        ToolboxItem("vid_crop", "Crop video", "Crop video frame region", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Cropping video frames requires OpenGL/Media3 or FFmpeg."),
-        ToolboxItem("vid_fit_frame", "Fit to frame", "Letterbox/pad video to target aspect ratio", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Padding frames requires Media3 Transformer or FFmpeg."),
-        ToolboxItem("vid_add_music", "Add music", "Mux an external audio track into video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, multiFile = true, engineNote = "Multi-track mixing requires FFmpeg or Media3."),
-        ToolboxItem("vid_burn_subs", "Burn subtitles", "Render SRT/ASS subtitles onto video frames", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Subtitle burning requires libass/FFmpeg."),
-        ToolboxItem("vid_logo", "Logo on video", "Overlay watermark image onto video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Image overlay requires OpenGL shader or FFmpeg."),
-        ToolboxItem("vid_join", "Join clips", "Concatenate multiple clips into one video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, multiFile = true, engineNote = "Joining heterogeneous video streams requires FFmpeg."),
-        ToolboxItem("vid_slideshow", "Slideshow", "Generate slideshow video from photos", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, imgExts, multiFile = true, engineNote = "Encoding photo slideshows requires MediaCodec/FFmpeg pipeline."),
-        ToolboxItem("vid_to_gif", "Video to GIF", "Convert short video clip to animated GIF", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Palette-optimized GIF encoding requires FFmpeg/giflib."),
-        ToolboxItem("photos_to_gif", "Photos to GIF", "Combine photos into an animated sequence", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, imgExts, multiFile = true, engineNote = "Animated GIF encoding requires a GIF encoder plugin."),
+        ToolboxItem("vid_crop", "Crop video", "Crop center 80% region via FFmpeg", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
+        ToolboxItem("vid_fit_frame", "Fit to frame", "Letterbox/pad video to 16:9, 9:16, or 1:1", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
+        ToolboxItem("vid_add_music", "Add music", "Mux an external audio track into video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts + audioExts, multiFile = true),
+        ToolboxItem("vid_burn_subs", "Burn subtitles", "Render SRT/ASS subtitles onto video frames", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Subtitle burning UI picker is not wired yet."),
+        ToolboxItem("vid_logo", "Logo on video", "Overlay watermark image onto video corner", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts + imgExts, multiFile = true),
+        ToolboxItem("vid_join", "Join clips", "Concatenate multiple clips into one video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts, multiFile = true),
+        ToolboxItem("vid_slideshow", "Slideshow", "Generate slideshow video from photos", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, imgExts, multiFile = true, engineNote = "Photo slideshow timing UI is not wired yet."),
+        ToolboxItem("vid_to_gif", "Video to GIF", "Convert short video clip to palette-optimized GIF", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
+        ToolboxItem("photos_to_gif", "Photos to GIF", "Combine photos into an animated sequence", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, imgExts, multiFile = true, engineNote = "Animated GIF sequencing UI is not wired yet."),
         ToolboxItem("vid_to_pics", "Video to pictures", "Extract evenly spaced PNG frames from video", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, videoExts),
 
         // ==================== AUDIO (10) ====================
         ToolboxItem("aud_trim", "Trim", "Cut audio clip to selected start/end seconds", ToolCategory.AUDIO, "", ToolWeight.LIGHT, ToolStatus.READY, audioExts),
         ToolboxItem("aud_split", "Split", "Split audio track into two equal parts", ToolCategory.AUDIO, "", ToolWeight.LIGHT, ToolStatus.READY, audioExts),
-        ToolboxItem("aud_convert", "Convert audio", "Convert between MP3, M4A, WAV, FLAC, OGG", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, audioExts, engineNote = "Cross-codec audio transcoding requires FFmpeg."),
+        ToolboxItem("aud_convert", "Convert audio", "Convert between MP3, M4A, WAV, FLAC, OGG", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.READY, audioExts),
         ToolboxItem("aud_details", "Song details", "View artist, album, duration, bitrate & MIME info", ToolCategory.AUDIO, "", ToolWeight.LIGHT, ToolStatus.READY, audioExts),
         ToolboxItem("aud_ringtone", "Ringtone maker", "Clip first 30 seconds for a ringtone", ToolCategory.AUDIO, "", ToolWeight.LIGHT, ToolStatus.READY, audioExts),
-        ToolboxItem("aud_volume", "Volume", "Boost or lower audio track loudness", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, audioExts, engineNote = "PCM gain processing requires FFmpeg."),
-        ToolboxItem("aud_denoise", "Remove background...", "Reduce hiss/ambient noise in recordings", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, audioExts, engineNote = "Spectral noise removal requires native DSP or FFmpeg."),
-        ToolboxItem("aud_speed", "Speed", "Adjust audio tempo without distortion", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, audioExts, engineNote = "Time-stretching requires Sonic/FFmpeg."),
-        ToolboxItem("aud_add_music", "Add music", "Mix background music under a voice clip", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, audioExts, multiFile = true, engineNote = "Multi-track audio mixing requires FFmpeg."),
-        ToolboxItem("aud_join", "Join clips", "Merge multiple audio tracks sequentially", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, audioExts, multiFile = true, engineNote = "Joining audio files requires FFmpeg."),
+        ToolboxItem("aud_volume", "Volume", "Boost or lower audio track loudness via FFmpeg", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.READY, audioExts),
+        ToolboxItem("aud_denoise", "Remove background...", "Reduce hiss/ambient noise in recordings (afftdn)", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.READY, audioExts),
+        ToolboxItem("aud_speed", "Speed", "Adjust audio tempo (0.5x – 2x) via FFmpeg", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.READY, audioExts),
+        ToolboxItem("aud_add_music", "Add music", "Mix background music under a voice clip", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, audioExts, multiFile = true, engineNote = "Multi-track audio mixing UI is not wired yet."),
+        ToolboxItem("aud_join", "Join clips", "Merge multiple audio tracks sequentially", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.READY, audioExts, multiFile = true),
 
         // ==================== PHOTOS (6) ====================
         ToolboxItem("pho_compress", "Compress photo", "Compress photo from MB down to editable target KB or MB", ToolCategory.PHOTOS, "", ToolWeight.LIGHT, ToolStatus.READY, imgExts),

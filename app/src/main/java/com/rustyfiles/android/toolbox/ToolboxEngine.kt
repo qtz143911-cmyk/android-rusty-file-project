@@ -328,6 +328,14 @@ object ToolboxEngine {
                     ToolRunResult(true, "Updated rotation hint to ${deg}°: ${out.name}", outputFile = out)
                 }
 
+                "vid_enhance",
+                "vid_compress", "vid_convert", "vid_volume", "vid_denoise",
+                "vid_speed", "vid_resize_rotate", "vid_crop", "vid_fit_frame",
+                "vid_add_music", "vid_logo", "vid_join", "vid_to_gif",
+                "aud_convert", "aud_volume", "aud_denoise", "aud_speed", "aud_join" -> {
+                    ToolboxFfmpegEngine.executeTool(tool, inputFiles, paramText, ::uniqueOut)
+                }
+
                 else -> ToolRunResult(
                     false,
                     tool.engineNote.ifBlank { "This tool requires an external native media/PDF plugin." }

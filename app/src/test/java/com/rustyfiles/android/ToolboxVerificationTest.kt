@@ -1,10 +1,12 @@
 package com.rustyfiles.android
 
+import com.rustyfiles.android.toolbox.EnhancePreset
 import com.rustyfiles.android.toolbox.ToolCategory
 import com.rustyfiles.android.toolbox.ToolStatus
 import com.rustyfiles.android.toolbox.ToolWeight
 import com.rustyfiles.android.toolbox.ToolboxCatalog
 import com.rustyfiles.android.toolbox.ToolboxEngine
+import com.rustyfiles.android.toolbox.ToolboxFfmpegEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,9 +20,9 @@ class ToolboxVerificationTest {
 
     @Test
     fun catalogMatchesExactCountsFromScreenshots() {
-        assertEquals(74, ToolboxCatalog.allTools.size)
+        assertEquals(75, ToolboxCatalog.allTools.size)
         assertEquals(21, ToolboxCatalog.countByCategory(ToolCategory.PDF))
-        assertEquals(22, ToolboxCatalog.countByCategory(ToolCategory.VIDEO))
+        assertEquals(23, ToolboxCatalog.countByCategory(ToolCategory.VIDEO))
         assertEquals(10, ToolboxCatalog.countByCategory(ToolCategory.AUDIO))
         assertEquals(6, ToolboxCatalog.countByCategory(ToolCategory.PHOTOS))
         assertEquals(7, ToolboxCatalog.countByCategory(ToolCategory.TO_PDF))
@@ -130,5 +132,41 @@ class ToolboxVerificationTest {
         assertEquals("200.0 KB", ToolboxEngine.formatBytesReadable(200L * 1024L))
         assertEquals("1.50 MB", ToolboxEngine.formatBytesReadable((1.5 * 1024 * 1024).toLong()))
         assertEquals("512 B", ToolboxEngine.formatBytesReadable(512L))
+    }
+
+    @Test
+    fun ffmpegEnhanceAndConvertCommandBuilders() {
+        val vidTools = ToolboxCatalog.toolsForFile(File("clip.mp4")).map { it.id }
+        assertTrue("vid_enhance" in vidTools)
+        assertTrue("vid_convert" in vidTools)
+
+        val enhanceTool = ToolboxCatalog.allTools.first { it.id == "vid_enhance" }
+        assertEquals(ToolStatus.READY, enhanceTool.status)
+
+        assertEquals(EnhancePreset.FHD_1080P, EnhancePreset.fromParam("1080p"))
+        assertEquals(EnhancePreset.QHD_2K, EnhancePreset.fromParam("2k,denoise"))
+        assertEquals(EnhancePreset.UHD_4K, EnhancePreset.fromParam("4K"))
+
+        val args4k = ToolboxFfmpegEngine.buildEnhanceVideoArgs(
+            "/in/my video.mp4",
+            "/out/my video_4K.mp4",
+            EnhancePreset.UHD_4K,
+            sharpen = true,
+            denoise = true
+        )
+        assertTrue(args4k.contains("libx264"))
+        assertTrue(args4k.contains("17"))
+        val vf = args4k[args4k.indexOf("-vf") + 1]
+        assertTrue(vf.contains("hqdn3d"))
+        assertTrue(vf.contains("2160"))
+        assertTrue(vf.contains("lanczos"))
+        assertTrue(vf.contains("unsharp"))
+
+        val argsWebm = ToolboxFfmpegEngine.buildConvertVideoArgs("/in/a.mp4", "/out/a.webm", "webm")
+        assertTrue(argsWebm.contains("libvpx-vp9"))
+        assertTrue(argsWebm.contains("libopus"))
+
+        val argsMp3 = ToolboxFfmpegEngine.buildAudioConvertArgs("/in/a.m4a", "/out/a.mp3", "mp3")
+        assertTrue(argsMp3.contains("libmp3lame"))
     }
 }
