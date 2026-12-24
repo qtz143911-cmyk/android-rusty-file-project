@@ -138,6 +138,7 @@ import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
 import com.rustyfiles.android.ui.AppBottomNavBar
+import com.rustyfiles.android.ui.ShareItemsDialog
 import com.rustyfiles.android.ui.AppTab
 import com.rustyfiles.android.ui.AppThemeMode
 import com.rustyfiles.android.ui.CleanDashboardScreen
@@ -326,6 +327,18 @@ private fun RustyFilesScreen(
     var permanentDeleteTarget by remember { mutableStateOf<FileRow?>(null) }
     var deleting by remember { mutableStateOf(false) }
 
+    // Multi-select (persists across nested subfolders so folders within folders can be selected together)
+    var browseSelectMode by remember { mutableStateOf(false) }
+    var browseSelectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var shareTargets by remember { mutableStateOf<List<File>>(emptyList()) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
+    val toggleBrowseSelect: (String) -> Unit = { path ->
+        val next = browseSelectedPaths.toMutableSet()
+        if (!next.add(path)) next.remove(path)
+        browseSelectedPaths = next
+        browseSelectMode = next.isNotEmpty()
+    }
+
     // Copy & Cut module state (supports single and multi-file category batches)
     var clipboard by remember { mutableStateOf<TransferClipboard?>(null) }
     var batchClipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -502,8 +515,18 @@ private fun RustyFilesScreen(
                         gridView = gridView,
                         isDarkTheme = isDarkTheme,
                         onUp = navigateBack,
+                        onHome = {
+                            currentPath = activeRootPath
+                            query = ""
+                            deepSearch = false
+                            refreshTick++
+                        },
                         onToggleView = { gridView = !gridView },
-                        onRefresh = { refreshTick++ },
+                        onRefresh = {
+                            refreshTick++
+                            Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
+                        },
+                        onToggleTheme = onToggleTheme,
                         onOpenCleaner = { activeTab = AppTab.CLEAN },
                         onOpenAnalyzer = {
                             val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
@@ -517,23 +540,7 @@ private fun RustyFilesScreen(
                                 analyzerLoading = false
                             }
                         },
-                        onOpenSettings = { showSettings = true }
-                    )
-                    QuickControlBar(
-                        canGoBack = canGoUp,
-                        isDarkTheme = isDarkTheme,
-                        onBack = navigateBack,
-                        onHome = {
-                            currentPath = activeRootPath
-                            query = ""
-                            deepSearch = false
-                            refreshTick++
-                        },
-                        onRefresh = {
-                            refreshTick++
-                            Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
-                        },
-                        onToggleTheme = onToggleTheme,
+                        onOpenSettings = { showSettings = true },
                         onExit = onExitApp
                     )
                 }
@@ -542,6 +549,128 @@ private fun RustyFilesScreen(
         bottomBar = {
             if (!showSettings && activeCategory == null && granted) {
                 Column {
+                    AnimatedVisibility(
+                        visible = activeTab == AppTab.BROWSE && (browseSelectMode || browseSelectedPaths.isNotEmpty())
+                    ) {
+                        val allCurrentPaths = remember(rows, currentPath) {
+                            rows.map { File(currentPath, it.name).absolutePath }.toSet()
+                        }
+                        val allCurrentSelected = allCurrentPaths.isNotEmpty() && allCurrentPaths.all { it in browseSelectedPaths }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tonalElevation = 4.dp,
+                            shadowElevation = 6.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${browseSelectedPaths.size} selected (across folders)",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = if (allCurrentSelected) "Deselect folder" else "Select all here",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.clickable {
+                                                browseSelectedPaths = if (allCurrentSelected) {
+                                                    browseSelectedPaths - allCurrentPaths
+                                                } else {
+                                                    browseSelectedPaths + allCurrentPaths
+                                                }
+                                                browseSelectMode = true
+                                            }
+                                        )
+                                        Text(
+                                            text = "Done",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.clickable {
+                                                browseSelectedPaths = emptySet()
+                                                browseSelectMode = false
+                                            }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val selFiles = browseSelectedPaths.map { File(it) }.filter { it.exists() }
+                                    val actionBtn: @Composable (String, Color, () -> Unit) -> Unit = { label, bg, onClick ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (selFiles.isNotEmpty()) bg else bg.copy(alpha = 0.35f))
+                                                .clickable(enabled = selFiles.isNotEmpty()) { onClick() }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    actionBtn("Share", Color(0xFF16A34A)) {
+                                        shareTargets = selFiles
+                                    }
+                                    actionBtn("Copy", Color(0xFF2563EB)) {
+                                        batchClipboardFiles = selFiles
+                                        batchClipboardMode = TransferMode.COPY
+                                        val first = selFiles.first()
+                                        clipboard = TransferClipboard(
+                                            first.absolutePath,
+                                            "${selFiles.size} item(s)",
+                                            first.isDirectory,
+                                            TransferMode.COPY
+                                        )
+                                        browseSelectedPaths = emptySet()
+                                        browseSelectMode = false
+                                        Toast.makeText(context, "Copy ready: ${selFiles.size} item(s)", Toast.LENGTH_SHORT).show()
+                                    }
+                                    actionBtn("Cut", Color(0xFF7C3AED)) {
+                                        batchClipboardFiles = selFiles
+                                        batchClipboardMode = TransferMode.CUT
+                                        val first = selFiles.first()
+                                        clipboard = TransferClipboard(
+                                            first.absolutePath,
+                                            "${selFiles.size} item(s)",
+                                            first.isDirectory,
+                                            TransferMode.CUT
+                                        )
+                                        browseSelectedPaths = emptySet()
+                                        browseSelectMode = false
+                                        Toast.makeText(context, "Cut ready: ${selFiles.size} item(s)", Toast.LENGTH_SHORT).show()
+                                    }
+                                    actionBtn("Delete", Color(0xFFDC2626)) {
+                                        confirmBatchDelete = true
+                                    }
+                                }
+                            }
+                        }
+                    }
                     AnimatedVisibility(visible = clipboard != null) {
                         clipboard?.let { clip ->
                             ClipboardPasteBar(
@@ -1017,14 +1146,19 @@ private fun RustyFilesScreen(
                             ) {
                                 items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
                                     val itemPath = File(currentPath, item.name).absolutePath
+                                    val isSel = itemPath in browseSelectedPaths
                                     FileGridCard(
                                         item = item,
                                         fullPath = itemPath,
                                         folderTint = activeFolderColor,
                                         iconSizeDp = folderIconSizeDp,
+                                        selectMode = browseSelectMode || browseSelectedPaths.isNotEmpty(),
+                                        selected = isSel,
                                         modifier = Modifier.animateItem(),
                                         onClick = {
-                                            if (item.isDir) {
+                                            if (browseSelectMode || browseSelectedPaths.isNotEmpty()) {
+                                                toggleBrowseSelect(itemPath)
+                                            } else if (item.isDir) {
                                                 currentPath = itemPath
                                                 query = ""
                                                 deepSearch = false
@@ -1032,6 +1166,13 @@ private fun RustyFilesScreen(
                                                 selectedItem = item
                                             }
                                         },
+                                        onOpenFolder = if (item.isDir) {
+                                            {
+                                                currentPath = itemPath
+                                                query = ""
+                                                deepSearch = false
+                                            }
+                                        } else null,
                                         onLongClick = { longPressedItem = item }
                                     )
                                 }
@@ -1045,14 +1186,19 @@ private fun RustyFilesScreen(
                         ) {
                             items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
                                 val itemPath = File(currentPath, item.name).absolutePath
+                                val isSel = itemPath in browseSelectedPaths
                                 FileListCard(
                                     item = item,
                                     fullPath = itemPath,
                                     folderTint = activeFolderColor,
                                     iconSizeDp = (folderIconSizeDp * 0.78f).coerceIn(28f, 52f),
+                                    selectMode = browseSelectMode || browseSelectedPaths.isNotEmpty(),
+                                    selected = isSel,
                                     modifier = Modifier.animateItem(),
                                     onClick = {
-                                        if (item.isDir) {
+                                        if (browseSelectMode || browseSelectedPaths.isNotEmpty()) {
+                                            toggleBrowseSelect(itemPath)
+                                        } else if (item.isDir) {
                                             currentPath = itemPath
                                             query = ""
                                             deepSearch = false
@@ -1060,6 +1206,13 @@ private fun RustyFilesScreen(
                                             selectedItem = item
                                         }
                                     },
+                                    onOpenFolder = if (item.isDir) {
+                                        {
+                                            currentPath = itemPath
+                                            query = ""
+                                            deepSearch = false
+                                        }
+                                    } else null,
                                     onLongClick = { longPressedItem = item }
                                 )
                             }
@@ -1322,6 +1475,53 @@ private fun RustyFilesScreen(
 
     // Long-press Action Dialog (Clean Ordered List Form):
     // Copy, Cut, Paste, Permanent Delete, Open With, Send to Other Storage, File Info
+    if (shareTargets.isNotEmpty()) {
+        ShareItemsDialog(
+            targets = shareTargets,
+            onDismiss = { shareTargets = emptyList() }
+        )
+    }
+
+    if (confirmBatchDelete && browseSelectedPaths.isNotEmpty()) {
+        val count = browseSelectedPaths.size
+        AlertDialog(
+            onDismissRequest = { if (!deleting) confirmBatchDelete = false },
+            title = { Text("Delete $count selected item(s)?") },
+            text = { Text("Selected folders (including contents) and files will be permanently deleted.") },
+            confirmButton = {
+                Button(
+                    enabled = !deleting,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                    onClick = {
+                        val targets = browseSelectedPaths.toList()
+                        deleting = true
+                        scope.launch {
+                            var ok = 0
+                            withContext(Dispatchers.IO) {
+                                targets.forEach { p ->
+                                    if (deletePermanentlyNoResidue(context, File(p)) > 0) ok++
+                                }
+                            }
+                            deleting = false
+                            confirmBatchDelete = false
+                            browseSelectedPaths = emptySet()
+                            browseSelectMode = false
+                            refreshTick++
+                            Toast.makeText(context, "Deleted $ok item(s)", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text(if (deleting) "Deleting..." else "Delete")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(enabled = !deleting, onClick = { confirmBatchDelete = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     longPressedItem?.let { item ->
         val fullPath = File(currentPath, item.name).absolutePath
         val otherVolumes = volumes.filter { it.rootPath != activeRootPath }
@@ -1354,6 +1554,24 @@ private fun RustyFilesScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DialogActionRow(
+                        label = "Select (Multi-select)",
+                        subtitle = if (item.isDir) "Select multiple folders & subfolders together" else "Select multiple files or folders together",
+                        accentColor = Color(0xFF8B5CF6),
+                        onClick = {
+                            toggleBrowseSelect(fullPath)
+                            longPressedItem = null
+                        }
+                    )
+                    DialogActionRow(
+                        label = "Share",
+                        subtitle = if (item.isDir) "Share folder or files inside to WhatsApp, Instagram, etc." else "Share to WhatsApp, Instagram, Telegram & more",
+                        accentColor = Color(0xFF16A34A),
+                        onClick = {
+                            shareTargets = listOf(File(fullPath))
+                            longPressedItem = null
+                        }
+                    )
                     DialogActionRow(
                         label = "Copy",
                         subtitle = "Prepare to copy to any folder or storage",
@@ -2629,17 +2847,18 @@ private fun AppHeader(
     gridView: Boolean,
     isDarkTheme: Boolean,
     onUp: () -> Unit,
+    onHome: () -> Unit,
     onToggleView: () -> Unit,
     onRefresh: () -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenCleaner: () -> Unit,
     onOpenAnalyzer: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onExit: () -> Unit
 ) {
     val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surfaceContainer else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) MaterialTheme.colorScheme.outlineVariant else Color(0xFFE7ECF3)
-    val chipBg = if (isDarkTheme) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF0F3F8)
-    val sparkleBg = if (isDarkTheme) Color(0xFF282B52) else Color(0xFFE7EBFF)
-    val sparkleTint = if (isDarkTheme) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+    val sparkleTint = Color(0xFFFFFFFF)
 
     Column(
         modifier = Modifier
@@ -2653,66 +2872,54 @@ private fun AppHeader(
                 .clip(RoundedCornerShape(24.dp))
                 .background(cardBg)
                 .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Top row: Gradient squircle folder icon + RustyFiles title + status dot/subtitle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (canGoUp) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(Color(0xFF5B73F5), Color(0xFF06B6D4))
-                                )
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(Color(0xFF5B73F5), Color(0xFF06B6D4))
                             )
-                            .clickable(onClick = onUp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                        )
+                        .then(if (canGoUp) Modifier.clickable(onClick = onUp) else Modifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (canGoUp) {
                         Text(
                             text = "←",
-                            fontSize = 24.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(Color(0xFF5B73F5), Color(0xFF06B6D4))
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        FolderGlyph(tint = Color.White, size = 26.dp)
+                    } else {
+                        FolderGlyph(tint = Color.White, size = 24.dp)
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "RustyFiles",
-                        fontSize = 23.sp,
+                        fontSize = 21.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (backendName.startsWith("Rust")) Color(0xFF10B981)
@@ -2721,51 +2928,93 @@ private fun AppHeader(
                         )
                         Text(
                             text = backendName,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            lineHeight = 14.sp,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            // Bottom row: 4 friendly tonal squircle action buttons
+            // Combined single-row dock: Back · Home · Refresh · Theme | Grid · Analyzer · Clean · Settings | Exit
             if (granted) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF5B78F6),
+                                    Color(0xFF9167E8),
+                                    Color(0xFFEC5DA8)
+                                )
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HeaderActionChip(
-                        symbol = if (gridView) "≡" else "⊞",
-                        containerColor = chipBg,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = onToggleView
+                    HeaderDockIcon("←", enabled = canGoUp, tint = Color.White, onClick = onUp)
+                    HeaderDockIcon("⌂", enabled = true, tint = Color.White, onClick = onHome)
+                    HeaderDockIcon("↻", enabled = true, tint = Color.White, onClick = onRefresh)
+                    HeaderDockIcon(if (isDarkTheme) "☾" else "☀", enabled = true, tint = Color.White, onClick = onToggleTheme)
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(Color.White.copy(alpha = 0.35f))
                     )
-                    HeaderActionChip(
-                        symbol = "◔",
-                        containerColor = chipBg,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = onOpenAnalyzer
-                    )
-                    HeaderActionChip(
-                        symbol = "✦",
-                        containerColor = sparkleBg,
-                        contentColor = sparkleTint,
-                        onClick = onOpenCleaner
-                    )
-                    HeaderActionChip(
-                        symbol = "⚙",
-                        containerColor = chipBg,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = onOpenSettings
-                    )
+                    HeaderDockIcon(if (gridView) "≡" else "⊞", enabled = true, tint = Color.White, onClick = onToggleView)
+                    HeaderDockIcon("◔", enabled = true, tint = Color.White, onClick = onOpenAnalyzer)
+                    HeaderDockIcon("✦", enabled = true, tint = sparkleTint, onClick = onOpenCleaner)
+                    HeaderDockIcon("⚙", enabled = true, tint = Color.White, onClick = onOpenSettings)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444))
+                            .clickable(onClick = onExit),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "⇥",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HeaderDockIcon(
+    symbol: String,
+    enabled: Boolean,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(31.dp)
+            .clip(CircleShape)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = symbol,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = tint
+        )
     }
 }
 
@@ -3000,8 +3249,11 @@ private fun FileListCard(
     fullPath: String,
     folderTint: Color,
     iconSizeDp: Float = 36f,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onOpenFolder: (() -> Unit)? = null,
     onLongClick: () -> Unit
 ) {
     val animatedSize by animateFloatAsState(
@@ -3014,9 +3266,17 @@ private fun FileListCard(
             .fillMaxWidth()
             .alpha(if (item.isHidden) 0.6f else 1f)
             .clip(RoundedCornerShape(12.dp))
+            .border(
+                width = if (selected) 1.5.dp else 0.dp,
+                color = if (selected) folderTint else Color.Transparent,
+                shape = RoundedCornerShape(12.dp)
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) folderTint.copy(alpha = 0.14f)
+            else MaterialTheme.colorScheme.surfaceContainerLow
+        )
     ) {
         Row(
             modifier = Modifier
@@ -3025,6 +3285,24 @@ private fun FileListCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (selectMode) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) folderTint else Color.Transparent)
+                        .border(
+                            1.5.dp,
+                            if (selected) folderTint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) {
+                        Text("✓", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
             if (item.isDir) {
                 FolderGlyph(
                     tint = folderTint,
@@ -3066,12 +3344,30 @@ private fun FileListCard(
                 }
             }
             if (item.isDir) {
-                Text(
-                    text = "›",
-                    fontSize = 18.sp,
-                    color = folderTint,
-                    modifier = Modifier.padding(end = 4.dp)
-                )
+                if (selectMode && onOpenFolder != null) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = folderTint.copy(alpha = 0.16f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenFolder() }
+                    ) {
+                        Text(
+                            text = "Open ›",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = folderTint,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "›",
+                        fontSize = 18.sp,
+                        color = folderTint,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                }
             }
         }
     }
@@ -3084,8 +3380,11 @@ private fun FileGridCard(
     fullPath: String,
     folderTint: Color,
     iconSizeDp: Float = 44f,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onOpenFolder: (() -> Unit)? = null,
     onLongClick: () -> Unit
 ) {
     val animatedSize by animateFloatAsState(
@@ -3100,25 +3399,48 @@ private fun FileGridCard(
             .fillMaxWidth()
             .alpha(if (item.isHidden) 0.6f else 1f)
             .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) folderTint.copy(alpha = 0.14f) else Color.Transparent)
+            .border(
+                width = if (selected) 1.5.dp else 0.dp,
+                color = if (selected) folderTint else Color.Transparent,
+                shape = RoundedCornerShape(10.dp)
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 2.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (item.isDir) {
-            FolderGlyph(
-                tint = folderTint,
-                size = animatedSize.dp
-            )
-        } else {
-            FileThumbnailOrBadge(
-                path = fullPath,
-                isDir = false,
-                ext = item.ext,
-                size = (animatedSize * 0.92f).dp,
-                folderTint = folderTint,
-                cornerRadius = 10.dp,
-                decodePx = 160
-            )
+        Box(contentAlignment = Alignment.Center) {
+            if (item.isDir) {
+                FolderGlyph(
+                    tint = folderTint,
+                    size = animatedSize.dp
+                )
+            } else {
+                FileThumbnailOrBadge(
+                    path = fullPath,
+                    isDir = false,
+                    ext = item.ext,
+                    size = (animatedSize * 0.92f).dp,
+                    folderTint = folderTint,
+                    cornerRadius = 10.dp,
+                    decodePx = 160
+                )
+            }
+            if (selectMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) folderTint else Color.Black.copy(alpha = 0.45f))
+                        .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) {
+                        Text("✓", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(3.dp))
         Text(
@@ -3143,6 +3465,17 @@ private fun FileGridCard(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 lineHeight = 9.sp
+            )
+        } else if (selectMode && onOpenFolder != null) {
+            Text(
+                text = "Open ›",
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                color = folderTint,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { onOpenFolder() }
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
             )
         }
     }

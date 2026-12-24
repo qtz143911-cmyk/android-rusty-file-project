@@ -89,6 +89,7 @@ fun CategoryFilesScreen(
     var selectMode by remember { mutableStateOf(false) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
 
     val filtered = remember(files, filterQuery, sortMode) {
         val q = filterQuery.trim().lowercase()
@@ -481,6 +482,12 @@ fun CategoryFilesScreen(
                 ) {
                     if (selectedPaths.isNotEmpty()) {
                         CategoryActionButton(
+                            label = "Share",
+                            color = Color(0xFF16A34A),
+                            modifier = Modifier.weight(1f),
+                            onClick = { showShareDialog = true }
+                        )
+                        CategoryActionButton(
                             label = "Copy",
                             color = Color(0xFF2563EB),
                             modifier = Modifier.weight(1f),
@@ -516,6 +523,13 @@ fun CategoryFilesScreen(
                 }
             }
         }
+    }
+
+    if (showShareDialog && selectedFiles.isNotEmpty()) {
+        ShareItemsDialog(
+            targets = selectedFiles,
+            onDismiss = { showShareDialog = false }
+        )
     }
 
     if (confirmDelete) {
