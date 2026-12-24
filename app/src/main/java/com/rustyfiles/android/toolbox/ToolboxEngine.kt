@@ -120,6 +120,17 @@ object ToolboxEngine {
                 }
 
                 // Photos
+                "pho_compress" -> {
+                    val f = first ?: return ToolRunResult(false, "Select a photo")
+                    val targetBytes = parseTargetSizeBytes(paramText)
+                    val (out, report) = compressPhotoToTarget(f, targetBytes)
+                    ToolRunResult(
+                        true,
+                        "Compressed: ${formatBytesReadable(f.length())} → ${formatBytesReadable(out.length())}",
+                        outputFile = out,
+                        textReport = report
+                    )
+                }
                 "pho_enlarge" -> {
                     val f = first ?: return ToolRunResult(false, "Select a photo")
                     val out = enlargePhoto(f, 2f)
@@ -372,6 +383,130 @@ object ToolboxEngine {
     }
 
     // ===================== Photos =====================
+    fun parseTargetSizeBytes(spec: String): Long {
+        val cleaned = spec.trim().uppercase(Locale.US).replace(",", "")
+        if (cleaned.isEmpty()) return 200L * 1024L
+        val isMb = cleaned.endsWith("MB") || cleaned.endsWith("M")
+        val isKb = cleaned.endsWith("KB") || cleaned.endsWith("K")
+        val numPart = cleaned
+            .removeSuffix("MB").removeSuffix("KB")
+            .removeSuffix("M").removeSuffix("K")
+            .trim()
+        val value = numPart.toDoubleOrNull() ?: return 200L * 1024L
+        val bytes = when {
+            isMb -> (value * 1024.0 * 1024.0).toLong()
+            isKb -> (value * 1024.0).toLong()
+            else -> (value * 1024.0).toLong() // default unit is KB
+        }
+        return bytes.coerceIn(5L * 1024L, 25L * 1024L * 1024L)
+    }
+
+    fun formatBytesReadable(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        return when {
+            safe >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", safe / (1024.0 * 1024.0))
+            safe >= 1024L -> String.format(Locale.US, "%.1f KB", safe / 1024.0)
+            else -> "$safe B"
+        }
+    }
+
+    private fun compressPhotoToTarget(file: File, targetBytes: Long): Pair<File, String> {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sample > 4096) sample *= 2
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        var bmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: error("Cannot decode image")
+        val originalBytes = file.length()
+        val originalW = bounds.outWidth.takeIf { it > 0 } ?: bmp.width
+        val originalH = bounds.outHeight.takeIf { it > 0 } ?: bmp.height
+
+        var bestBytes: ByteArray? = null
+        var bestQuality = 80
+        var finalW = bmp.width
+        var finalH = bmp.height
+
+        var currentBmp = bmp
+        var pass = 0
+        val maxPasses = 7
+
+        while (pass < maxPasses) {
+            var low = 8
+            var high = 95
+            var bestForScale: ByteArray? = null
+            var bestQForScale = low
+
+            while (low <= high) {
+                val mid = (low + high) / 2
+                val baos = ByteArrayOutputStream()
+                currentBmp.compress(Bitmap.CompressFormat.JPEG, mid, baos)
+                val data = baos.toByteArray()
+                if (data.size.toLong() <= targetBytes) {
+                    bestForScale = data
+                    bestQForScale = mid
+                    low = mid + 1
+                } else {
+                    high = mid - 1
+                }
+            }
+
+            if (bestForScale != null) {
+                bestBytes = bestForScale
+                bestQuality = bestQForScale
+                finalW = currentBmp.width
+                finalH = currentBmp.height
+                break
+            }
+
+            // Record smallest attempt for this scale in case we reach minimum size
+            val fallback = ByteArrayOutputStream()
+            currentBmp.compress(Bitmap.CompressFormat.JPEG, 8, fallback)
+            val fallbackData = fallback.toByteArray()
+            if (bestBytes == null || fallbackData.size < bestBytes.size) {
+                bestBytes = fallbackData
+                bestQuality = 8
+                finalW = currentBmp.width
+                finalH = currentBmp.height
+            }
+
+            val minSide = minOf(currentBmp.width, currentBmp.height)
+            if (minSide <= 240) break
+
+            val nextW = (currentBmp.width * 0.80f).toInt().coerceAtLeast(160)
+            val nextH = (currentBmp.height * 0.80f).toInt().coerceAtLeast(160)
+            val scaled = Bitmap.createScaledBitmap(currentBmp, nextW, nextH, true)
+            if (currentBmp !== bmp) currentBmp.recycle()
+            currentBmp = scaled
+            pass++
+        }
+
+        if (currentBmp !== bmp) currentBmp.recycle()
+        bmp.recycle()
+
+        val resultData = bestBytes ?: error("Compression produced no output")
+        val targetTag = if (targetBytes >= 1024L * 1024L) {
+            String.format(Locale.US, "%.1fMB", targetBytes / (1024.0 * 1024.0)).replace(".", "_")
+        } else {
+            "${targetBytes / 1024L}KB"
+        }
+        val out = uniqueOut("${file.nameWithoutExtension}_compressed_${targetTag}.jpg")
+        out.writeBytes(resultData)
+
+        val savedPct = if (originalBytes > 0L) {
+            ((1.0 - resultData.size.toDouble() / originalBytes.toDouble()) * 100.0).toInt().coerceAtLeast(0)
+        } else 0
+        val report = buildString {
+            appendLine("Original:   ${formatBytesReadable(originalBytes)} (${originalW}×${originalH})")
+            appendLine("Target:     ${formatBytesReadable(targetBytes)}")
+            appendLine("Compressed: ${formatBytesReadable(resultData.size.toLong())} (${finalW}×${finalH})")
+            appendLine("Quality:    $bestQuality% · Saved $savedPct%")
+            append("Saved to:   Downloads/RustyFiles_Tools/${out.name}")
+        }
+        return out to report
+    }
+
     private fun enlargePhoto(file: File, scale: Float): File {
         val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: error("Cannot decode image")
         val targetW = (bmp.width * scale).toInt().coerceAtMost(4096)

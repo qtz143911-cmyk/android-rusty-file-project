@@ -58,8 +58,8 @@ object ToolboxCatalog {
     private val htmlExts = setOf("html", "htm")
 
     /**
-     * All 73 tools matching the exact categories and counts from the user's screenshots:
-     * PDF (21), Video (22), Audio (10), Photos (5), To PDF (7), Privacy (3), Codes (2), Developer (3).
+     * All 74 tools matching the user's screenshots plus editable photo compressor:
+     * PDF (21), Video (22), Audio (10), Photos (6), To PDF (7), Privacy (3), Codes (2), Developer (3).
      */
     val allTools: List<ToolboxItem> = listOf(
         // ==================== PDF (21) ====================
@@ -124,7 +124,8 @@ object ToolboxCatalog {
         ToolboxItem("aud_add_music", "Add music", "Mix background music under a voice clip", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, audioExts, multiFile = true, engineNote = "Multi-track audio mixing requires FFmpeg."),
         ToolboxItem("aud_join", "Join clips", "Merge multiple audio tracks sequentially", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, audioExts, multiFile = true, engineNote = "Joining audio files requires FFmpeg."),
 
-        // ==================== PHOTOS (5) ====================
+        // ==================== PHOTOS (6) ====================
+        ToolboxItem("pho_compress", "Compress photo", "Compress photo from MB down to editable target KB or MB", ToolCategory.PHOTOS, "", ToolWeight.LIGHT, ToolStatus.READY, imgExts),
         ToolboxItem("pho_enlarge", "Enlarge photo", "Upscale photo 2× with bilinear filtering", ToolCategory.PHOTOS, "", ToolWeight.MEDIUM, ToolStatus.READY, imgExts),
         ToolboxItem("pho_blur_faces", "Blur faces", "Detect faces on-device and pixelate for privacy", ToolCategory.PHOTOS, "", ToolWeight.MEDIUM, ToolStatus.READY, imgExts),
         ToolboxItem("pho_contact_sheet", "Contact sheet", "Combine multiple photos into a clean grid sheet", ToolCategory.PHOTOS, "", ToolWeight.LIGHT, ToolStatus.READY, imgExts, multiFile = true),

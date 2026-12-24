@@ -18,11 +18,11 @@ class ToolboxVerificationTest {
 
     @Test
     fun catalogMatchesExactCountsFromScreenshots() {
-        assertEquals(73, ToolboxCatalog.allTools.size)
+        assertEquals(74, ToolboxCatalog.allTools.size)
         assertEquals(21, ToolboxCatalog.countByCategory(ToolCategory.PDF))
         assertEquals(22, ToolboxCatalog.countByCategory(ToolCategory.VIDEO))
         assertEquals(10, ToolboxCatalog.countByCategory(ToolCategory.AUDIO))
-        assertEquals(5, ToolboxCatalog.countByCategory(ToolCategory.PHOTOS))
+        assertEquals(6, ToolboxCatalog.countByCategory(ToolCategory.PHOTOS))
         assertEquals(7, ToolboxCatalog.countByCategory(ToolCategory.TO_PDF))
         assertEquals(3, ToolboxCatalog.countByCategory(ToolCategory.PRIVACY))
         assertEquals(2, ToolboxCatalog.countByCategory(ToolCategory.CODES))
@@ -114,5 +114,21 @@ class ToolboxVerificationTest {
     fun wrapTextPreservesAllContent() {
         val lines = ToolboxEngine.wrapText("abcdefghijklmnopqrstuvwxyz", 10)
         assertEquals(listOf("abcdefghij", "klmnopqrst", "uvwxyz"), lines)
+    }
+
+    @Test
+    fun compressPhotoTargetSizeParsingAndFormatting() {
+        val imgTools = ToolboxCatalog.toolsForFile(File("vacation.jpg")).map { it.id }
+        assertTrue("pho_compress" in imgTools)
+
+        assertEquals(200L * 1024L, ToolboxEngine.parseTargetSizeBytes("200KB"))
+        assertEquals(200L * 1024L, ToolboxEngine.parseTargetSizeBytes("200"))
+        assertEquals(512L * 1024L, ToolboxEngine.parseTargetSizeBytes("0.5 MB"))
+        assertEquals(2L * 1024L * 1024L, ToolboxEngine.parseTargetSizeBytes("2MB"))
+        assertEquals(5L * 1024L, ToolboxEngine.parseTargetSizeBytes("1KB")) // clamped min
+
+        assertEquals("200.0 KB", ToolboxEngine.formatBytesReadable(200L * 1024L))
+        assertEquals("1.50 MB", ToolboxEngine.formatBytesReadable((1.5 * 1024 * 1024).toLong()))
+        assertEquals("512 B", ToolboxEngine.formatBytesReadable(512L))
     }
 }

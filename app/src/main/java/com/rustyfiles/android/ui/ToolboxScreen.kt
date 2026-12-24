@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,6 +35,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +53,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +105,8 @@ fun ToolboxScreen(
     var showFilePicker by remember { mutableStateOf(false) }
     var passwordInput by remember { mutableStateOf("") }
     var paramInput by remember { mutableStateOf("") }
+    var targetSizeValue by remember { mutableStateOf("200") }
+    var targetSizeUnit by remember { mutableStateOf("KB") }
     var running by remember { mutableStateOf(false) }
     var runResult by remember { mutableStateOf<ToolRunResult?>(null) }
     var pickForStartWithFile by remember { mutableStateOf(false) }
@@ -129,6 +135,8 @@ fun ToolboxScreen(
             tool.extensions.isEmpty() || f.extension.lowercase() in tool.extensions
         } }
         passwordInput = ""
+        targetSizeValue = "200"
+        targetSizeUnit = "KB"
         paramInput = when (tool.id) {
             "pdf_rotate", "vid_rotate" -> "90"
             "pdf_crop" -> "10"
@@ -575,6 +583,130 @@ fun ToolboxScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+                        if (tool.id == "pho_compress") {
+                            pickedFiles.firstOrNull()?.let { f ->
+                                Text(
+                                    text = "Original size: ${ToolboxEngine.formatBytesReadable(f.length())} (${f.length() / 1024L} KB)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = targetSizeValue,
+                                    onValueChange = { raw ->
+                                        targetSizeValue = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                                    },
+                                    label = { Text("Target size") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf("KB", "MB").forEach { unit ->
+                                        val isUnitSelected = targetSizeUnit == unit
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (isUnitSelected) tool.category.color else Color.Transparent)
+                                                .clickable {
+                                                    if (targetSizeUnit != unit) {
+                                                        val cur = targetSizeValue.toDoubleOrNull() ?: 200.0
+                                                        val converted = if (unit == "MB") cur / 1024.0 else cur * 1024.0
+                                                        targetSizeValue = if (unit == "MB") {
+                                                            String.format(java.util.Locale.US, "%.2f", converted.coerceAtLeast(0.05))
+                                                        } else {
+                                                            converted.toInt().coerceAtLeast(10).toString()
+                                                        }
+                                                        targetSizeUnit = unit
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = unit,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isUnitSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val presetItems = listOf(
+                                "50 KB" to ("50" to "KB"),
+                                "100 KB" to ("100" to "KB"),
+                                "200 KB" to ("200" to "KB"),
+                                "500 KB" to ("500" to "KB"),
+                                "1 MB" to ("1" to "MB"),
+                                "2 MB" to ("2" to "MB")
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                presetItems.forEach { (label, pair) ->
+                                    val active = targetSizeValue == pair.first && targetSizeUnit == pair.second
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                targetSizeValue = pair.first
+                                                targetSizeUnit = pair.second
+                                            },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (active) tool.category.color else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            val currentBytes = ToolboxEngine.parseTargetSizeBytes("$targetSizeValue$targetSizeUnit")
+                            val sliderKb = (currentBytes / 1024L).toFloat().coerceIn(20f, 2048f)
+                            Slider(
+                                value = sliderKb,
+                                onValueChange = { kb ->
+                                    val rounded = (kb.toInt() / 10) * 10
+                                    if (targetSizeUnit == "MB") {
+                                        targetSizeValue = String.format(java.util.Locale.US, "%.2f", rounded / 1024.0)
+                                    } else {
+                                        targetSizeValue = rounded.coerceAtLeast(20).toString()
+                                    }
+                                },
+                                valueRange = 20f..2048f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = tool.category.color,
+                                    activeTrackColor = tool.category.color
+                                )
+                            )
+                            Text(
+                                text = "Target limit: ${ToolboxEngine.formatBytesReadable(currentBytes)} (${currentBytes / 1024L} KB)",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (tool.id in setOf("pdf_rotate", "vid_rotate", "pdf_crop", "pdf_extract_pages", "pdf_delete_pages", "vid_trim", "aud_trim")) {
                             val hint = when (tool.id) {
                                 "pdf_rotate", "vid_rotate" -> "Degrees (90, 180, 270)"
@@ -659,12 +791,17 @@ fun ToolboxScreen(
                             runResult = null
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
+                                    val effectiveParam = if (tool.id == "pho_compress") {
+                                        "${targetSizeValue.trim()}${targetSizeUnit}"
+                                    } else {
+                                        paramInput
+                                    }
                                     ToolboxEngine.execute(
                                         context = context,
                                         tool = tool,
                                         inputFiles = pickedFiles,
                                         password = passwordInput,
-                                        paramText = paramInput
+                                        paramText = effectiveParam
                                     )
                                 }
                                 running = false

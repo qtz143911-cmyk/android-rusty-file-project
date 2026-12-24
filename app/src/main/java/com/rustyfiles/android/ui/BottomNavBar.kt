@@ -1,9 +1,13 @@
 package com.rustyfiles.android.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,24 +30,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class AppTab(val label: String) {
-    HOME("Home"),
-    BROWSE("Browse"),
-    CLEAN("Clean"),
-    VAULT("Vault"),
-    TOOLS("Tools")
+enum class AppTab(val label: String, val accentColor: Color) {
+    HOME("Home", Color(0xFF5451E6)),
+    BROWSE("Browse", Color(0xFF2563EB)),
+    CLEAN("Clean", Color(0xFF10C98F)),
+    VAULT("Vault", Color(0xFF7C3AED)),
+    TOOLS("Tools", Color(0xFFF59E0B))
 }
 
 @Composable
@@ -52,71 +60,157 @@ fun AppBottomNavBar(
     onSelectTab: (AppTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val barBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    val barBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFE5E7EB)
+    val inactiveTint = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val cleanSelected = activeTab == AppTab.CLEAN
+    val cleanScale by animateFloatAsState(
+        targetValue = if (cleanSelected) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
+        label = "clean_fab_scale"
+    )
+    val cleanLabelColor by animateColorAsState(
+        targetValue = if (cleanSelected) AppTab.CLEAN.accentColor else inactiveTint,
+        animationSpec = tween(180),
+        label = "clean_label_color"
+    )
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
             .navigationBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 10.dp)
     ) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // Floating pill bar container (leaves 20.dp top headroom for elevated Clean action)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(top = 20.dp)
+                .height(68.dp)
+                .shadow(
+                    elevation = if (isDark) 10.dp else 14.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f)
+                )
+                .clip(RoundedCornerShape(26.dp))
+                .background(barBg)
+                .border(1.dp, barBorder, RoundedCornerShape(26.dp))
+                .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppTab.entries.forEach { tab ->
-                val selected = tab == activeTab
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                    else Color.Transparent,
-                    animationSpec = tween(200),
-                    label = "nav_pill"
-                )
-                val tint by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(200),
-                    label = "nav_tint"
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onSelectTab(tab) },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
+                if (tab == AppTab.CLEAN) {
+                    // Reserve center slot; the floating emerald button sits above
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(pillBg)
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
+                            .weight(1f)
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() }
+                            ) { onSelectTab(AppTab.CLEAN) }
+                            .padding(top = 34.dp, bottom = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom
                     ) {
-                        BottomNavGlyph(tab = tab, tint = tint, filled = selected)
+                        Text(
+                            text = tab.label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (cleanSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = cleanLabelColor,
+                            maxLines = 1
+                        )
                     }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = tab.label,
-                        fontSize = 10.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = tint
+                } else {
+                    val selected = tab == activeTab
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) tab.accentColor else inactiveTint,
+                        animationSpec = tween(180),
+                        label = "nav_tint_${tab.name}"
                     )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                        label = "nav_scale_${tab.name}"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() }
+                            ) { onSelectTab(tab) }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier.scale(iconScale),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BottomNavGlyph(tab = tab, tint = tint, filled = selected)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = tab.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = tint,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
+        }
+
+        // Elevated Center Action Button ("Clean")
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .scale(cleanScale)
+                .size(56.dp)
+                .shadow(
+                    elevation = if (cleanSelected) 14.dp else 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Color(0xFF10C98F).copy(alpha = 0.45f),
+                    spotColor = Color(0xFF0CB884).copy(alpha = 0.55f)
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF1BE0A5),
+                            Color(0xFF0DC18C)
+                        )
+                    )
+                )
+                .then(
+                    if (cleanSelected) {
+                        Modifier.border(2.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() }
+                ) { onSelectTab(AppTab.CLEAN) },
+            contentAlignment = Alignment.Center
+        ) {
+            BottomNavGlyph(tab = AppTab.CLEAN, tint = Color.White, filled = false)
         }
     }
 }
 
 @Composable
 private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
-    Canvas(modifier = Modifier.size(21.dp)) {
+    Canvas(modifier = Modifier.size(22.dp)) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         when (tab) {
             AppTab.HOME -> {
                 val p = Path().apply {
@@ -146,25 +240,23 @@ private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
                 if (filled) drawPath(p, color = tint) else drawPath(p, color = tint, style = stroke)
             }
             AppTab.CLEAN -> {
-                drawLine(tint, Offset(w * 0.50f, h * 0.12f), Offset(w * 0.50f, h * 0.46f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(
+                    tint,
+                    Offset(w * 0.50f, h * 0.14f),
+                    Offset(w * 0.50f, h * 0.46f),
+                    strokeWidth = w * 0.095f,
+                    cap = StrokeCap.Round
+                )
                 drawRoundRect(
                     color = tint,
                     topLeft = Offset(w * 0.22f, h * 0.46f),
-                    size = Size(w * 0.56f, h * 0.38f),
+                    size = Size(w * 0.56f, h * 0.36f),
                     cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                    style = if (filled) Stroke(width = stroke.width) else stroke
+                    style = Stroke(width = w * 0.095f)
                 )
-                if (filled) {
-                    drawRoundRect(
-                        color = tint,
-                        topLeft = Offset(w * 0.24f, h * 0.48f),
-                        size = Size(w * 0.52f, h * 0.34f),
-                        cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
-                    )
-                }
-                drawLine(if (filled) Color(0xFF11111B) else tint, Offset(w * 0.38f, h * 0.66f), Offset(w * 0.38f, h * 0.82f), strokeWidth = w * 0.07f, cap = StrokeCap.Round)
-                drawLine(if (filled) Color(0xFF11111B) else tint, Offset(w * 0.50f, h * 0.66f), Offset(w * 0.50f, h * 0.82f), strokeWidth = w * 0.07f, cap = StrokeCap.Round)
-                drawLine(if (filled) Color(0xFF11111B) else tint, Offset(w * 0.62f, h * 0.66f), Offset(w * 0.62f, h * 0.82f), strokeWidth = w * 0.07f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.62f), Offset(w * 0.38f, h * 0.82f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.62f), Offset(w * 0.50f, h * 0.82f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.62f, h * 0.62f), Offset(w * 0.62f, h * 0.82f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
             }
             AppTab.VAULT -> {
                 val p = Path().apply {
@@ -179,7 +271,6 @@ private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
                 if (filled) drawPath(p, color = tint) else drawPath(p, color = tint, style = stroke)
             }
             AppTab.TOOLS -> {
-                // Toolbox briefcase handle
                 drawRoundRect(
                     color = tint,
                     topLeft = Offset(w * 0.34f, h * 0.16f),
@@ -187,7 +278,6 @@ private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
                     cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
                     style = stroke
                 )
-                // Briefcase body
                 if (filled) {
                     drawRoundRect(
                         color = tint,
@@ -195,7 +285,7 @@ private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
                         size = Size(w * 0.76f, h * 0.52f),
                         cornerRadius = CornerRadius(w * 0.10f, w * 0.10f)
                     )
-                    drawLine(Color(0xFF11111B), Offset(w * 0.12f, h * 0.54f), Offset(w * 0.88f, h * 0.54f), strokeWidth = w * 0.07f)
+                    drawLine(Color.White, Offset(w * 0.12f, h * 0.54f), Offset(w * 0.88f, h * 0.54f), strokeWidth = w * 0.07f)
                 } else {
                     drawRoundRect(
                         color = tint,
