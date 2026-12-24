@@ -138,6 +138,7 @@ import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
 import com.rustyfiles.android.ui.AppBottomNavBar
+import com.rustyfiles.android.ui.RefinedTopDock
 import com.rustyfiles.android.ui.ShareItemsDialog
 import com.rustyfiles.android.ui.AppTab
 import com.rustyfiles.android.ui.AppThemeMode
@@ -2938,83 +2939,24 @@ private fun AppHeader(
                 }
             }
 
-            // Combined single-row dock: Back · Home · Refresh · Theme | Grid · Analyzer · Clean · Settings | Exit
+            // Refined & Harmonious gradient top dock (matches screenshot)
             if (granted) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF5B78F6),
-                                    Color(0xFF9167E8),
-                                    Color(0xFFEC5DA8)
-                                )
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    HeaderDockIcon("←", enabled = canGoUp, tint = Color.White, onClick = onUp)
-                    HeaderDockIcon("⌂", enabled = true, tint = Color.White, onClick = onHome)
-                    HeaderDockIcon("↻", enabled = true, tint = Color.White, onClick = onRefresh)
-                    HeaderDockIcon(if (isDarkTheme) "☾" else "☀", enabled = true, tint = Color.White, onClick = onToggleTheme)
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(20.dp)
-                            .background(Color.White.copy(alpha = 0.35f))
-                    )
-                    HeaderDockIcon(if (gridView) "≡" else "⊞", enabled = true, tint = Color.White, onClick = onToggleView)
-                    HeaderDockIcon("◔", enabled = true, tint = Color.White, onClick = onOpenAnalyzer)
-                    HeaderDockIcon("✦", enabled = true, tint = sparkleTint, onClick = onOpenCleaner)
-                    HeaderDockIcon("⚙", enabled = true, tint = Color.White, onClick = onOpenSettings)
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFEF4444))
-                            .clickable(onClick = onExit),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "⇥",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
+                RefinedTopDock(
+                    canGoUp = canGoUp,
+                    gridView = gridView,
+                    isDarkTheme = isDarkTheme,
+                    onBack = onUp,
+                    onHome = onHome,
+                    onRefresh = onRefresh,
+                    onToggleTheme = onToggleTheme,
+                    onToggleMenu = onToggleView,
+                    onOpenAnalyzer = onOpenAnalyzer,
+                    onOpenCleaner = onOpenCleaner,
+                    onOpenSettings = onOpenSettings,
+                    onExit = onExit
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun HeaderDockIcon(
-    symbol: String,
-    enabled: Boolean,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(31.dp)
-            .clip(CircleShape)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = symbol,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = tint
-        )
     }
 }
 
