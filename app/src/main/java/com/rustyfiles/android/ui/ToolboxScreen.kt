@@ -1,10 +1,17 @@
 package com.rustyfiles.android.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.pdf.PdfRenderer
+import android.media.MediaMetadataRetriever
+import android.os.ParcelFileDescriptor
+import android.util.LruCache
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +48,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +58,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -495,6 +508,8 @@ fun ToolboxScreen(
             rootPath = rootPath,
             allowedExts = toolExts,
             multiSelect = !pickForStartWithFile && (activeTool?.multiFile == true),
+            initialSelected = if (pickForStartWithFile) emptyList() else pickedFiles,
+            accentColor = activeTool?.category?.color ?: MaterialTheme.colorScheme.primary,
             onDismiss = {
                 showFilePicker = false
                 pickForStartWithFile = false
@@ -513,6 +528,9 @@ fun ToolboxScreen(
 
     // Tool execution dialog
     activeTool?.let { tool ->
+        var previewSelectedPath by remember(tool.id, pickedFiles) {
+            mutableStateOf(pickedFiles.firstOrNull()?.absolutePath)
+        }
         AlertDialog(
             onDismissRequest = { if (!running) activeTool = null },
             title = {
@@ -558,6 +576,98 @@ fun ToolboxScreen(
                         )
                     } else {
                         if (tool.needsInputFile) {
+                            if (pickedFiles.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Selected (${pickedFiles.size})",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Tap to preview · × remove",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pickedFiles.forEach { file ->
+                                        val isFocused = previewSelectedPath == file.absolutePath
+                                        Column(
+                                            modifier = Modifier
+                                                .width(78.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (isFocused) tool.category.color.copy(alpha = 0.12f)
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                )
+                                                .border(
+                                                    width = if (isFocused) 1.5.dp else 1.dp,
+                                                    color = if (isFocused) tool.category.color
+                                                    else MaterialTheme.colorScheme.outlineVariant,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable {
+                                                    if (isFocused) {
+                                                        FileOpener.openWithChooser(context, file.absolutePath)
+                                                    } else {
+                                                        previewSelectedPath = file.absolutePath
+                                                    }
+                                                }
+                                                .padding(4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Box(modifier = Modifier.size(68.dp)) {
+                                                ToolboxFileThumbnail(
+                                                    file = file,
+                                                    size = 68.dp,
+                                                    accentColor = tool.category.color,
+                                                    cornerRadius = 9.dp
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(3.dp)
+                                                        .size(18.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.Black.copy(alpha = 0.68f))
+                                                        .clickable {
+                                                            pickedFiles = pickedFiles.filterNot { it.absolutePath == file.absolutePath }
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("×", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                }
+                                            }
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = file.name,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Text(
+                                                text = ToolboxEngine.formatBytesReadable(file.length()),
+                                                fontSize = 8.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             OutlinedButton(
                                 onClick = {
                                     pickForStartWithFile = false
@@ -567,7 +677,8 @@ fun ToolboxScreen(
                             ) {
                                 Text(
                                     if (pickedFiles.isEmpty()) "Choose file(s)..."
-                                    else "${pickedFiles.size} file(s): ${pickedFiles.first().name}",
+                                    else if (tool.multiFile) "Add / Change file(s)..."
+                                    else "Change file...",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -756,11 +867,38 @@ fun ToolboxScreen(
                                 }
                             }
                             res.outputFile?.let { out ->
-                                OutlinedButton(
-                                    onClick = { FileOpener.openWithChooser(context, out.absolutePath) },
-                                    modifier = Modifier.fillMaxWidth()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .border(1.dp, tool.category.color.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                        .clickable { FileOpener.openWithChooser(context, out.absolutePath) }
+                                        .padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text("Open ${out.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    ToolboxFileThumbnail(
+                                        file = out,
+                                        size = 48.dp,
+                                        accentColor = tool.category.color,
+                                        cornerRadius = 8.dp
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = out.name,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${ToolboxEngine.formatBytesReadable(out.length())} · Tap to open",
+                                            fontSize = 10.sp,
+                                            color = tool.category.color,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -885,16 +1023,169 @@ private fun ToolPillCard(
     }
 }
 
+private object ToolboxThumbCache {
+    private val PDF_EXTS = setOf("pdf")
+    private val VIDEO_EXTS = setOf("mp4", "mkv", "mov", "avi", "webm", "m4v", "3gp")
+    private val extraCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun decode(file: File, maxPx: Int = 256): Bitmap? {
+        if (!file.exists() || !file.isFile) return null
+        val ext = file.extension.lowercase()
+        if (ImageThumbnailCache.isSupportedImage(false, ext)) {
+            return try {
+                ImageThumbnailCache.decode(file.absolutePath, maxPx)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val key = "${file.absolutePath}:$maxPx:${file.lastModified()}"
+        extraCache.get(key)?.let { return it }
+
+        val bmp = when (ext) {
+            in PDF_EXTS -> decodePdfThumb(file, maxPx)
+            in VIDEO_EXTS -> decodeVideoThumb(file, maxPx)
+            else -> null
+        }
+        if (bmp != null) extraCache.put(key, bmp)
+        return bmp
+    }
+
+    private fun decodePdfThumb(file: File, maxPx: Int): Bitmap? {
+        return try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    if (renderer.pageCount <= 0) return null
+                    renderer.openPage(0).use { page ->
+                        val scale = maxPx.toFloat() / maxOf(page.width, page.height).coerceAtLeast(1)
+                        val w = (page.width * scale).toInt().coerceAtLeast(1)
+                        val h = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        Canvas(bmp).drawColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bmp
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decodeVideoThumb(file: File, maxPx: Int): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.frameAtTime ?: return null
+            val scale = maxPx.toFloat() / maxOf(frame.width, frame.height).coerceAtLeast(1)
+            if (scale < 1f) {
+                val scaled = Bitmap.createScaledBitmap(
+                    frame,
+                    (frame.width * scale).toInt().coerceAtLeast(1),
+                    (frame.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+                frame.recycle()
+                scaled
+            } else frame
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolboxFileThumbnail(
+    file: File,
+    size: Dp,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp
+) {
+    val ext = remember(file.absolutePath) { file.extension.lowercase() }
+    val isDir = file.isDirectory
+    var imageBitmap by remember(file.absolutePath, file.lastModified()) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(file.absolutePath, file.lastModified(), isDir) {
+        if (isDir) {
+            imageBitmap = null
+            return@LaunchedEffect
+        }
+        val bmp = withContext(Dispatchers.IO) { ToolboxThumbCache.decode(file, 256) }
+        imageBitmap = bmp?.asImageBitmap()
+    }
+
+    val shape = RoundedCornerShape(cornerRadius)
+    if (imageBitmap != null) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(Color(0xFF0E1117))
+                .border(1.dp, accentColor.copy(alpha = 0.22f), shape)
+        ) {
+            Image(
+                bitmap = imageBitmap!!,
+                contentDescription = file.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (ext in setOf("mp4", "mkv", "mov", "avi", "webm", "m4v", "3gp")) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("▶", fontSize = 8.sp, color = Color.White)
+                }
+            } else if (ext == "pdf") {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFFDC2626).copy(alpha = 0.9f))
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                ) {
+                    Text("PDF", fontSize = 7.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            }
+        }
+    } else {
+        FileBadgeIcon(
+            isDir = isDir,
+            ext = ext,
+            size = size,
+            folderTint = accentColor,
+            modifier = modifier
+        )
+    }
+}
+
 @Composable
 private fun InAppFilePickerDialog(
     rootPath: String,
     allowedExts: Set<String>,
     multiSelect: Boolean,
+    initialSelected: List<File> = emptyList(),
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     onDismiss: () -> Unit,
     onSelected: (List<File>) -> Unit
 ) {
     var dirPath by remember { mutableStateOf(rootPath) }
-    var selected by remember { mutableStateOf<List<File>>(emptyList()) }
+    var selected by remember { mutableStateOf(initialSelected) }
+    var gridMode by remember { mutableStateOf(true) }
 
     val entries = remember(dirPath, allowedExts) {
         val list = File(dirPath).listFiles()?.toList().orEmpty()
@@ -923,51 +1214,183 @@ private fun InAppFilePickerDialog(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = accentColor.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { gridMode = !gridMode }
+                ) {
+                    Text(
+                        text = if (gridMode) "List" else "Grid",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp)
+                    .height(340.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (entries.isEmpty()) {
                     Text("No matching files in this folder.", style = MaterialTheme.typography.bodySmall)
-                }
-                entries.forEach { entry ->
-                    val isSel = selected.any { it.absolutePath == entry.absolutePath }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSel) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHigh
-                            )
-                            .clickable {
-                                if (entry.isDirectory) {
-                                    dirPath = entry.absolutePath
-                                } else if (multiSelect) {
-                                    selected = if (isSel) selected.filterNot { it.absolutePath == entry.absolutePath }
-                                    else selected + entry
-                                } else {
-                                    onSelected(listOf(entry))
+                } else if (gridMode) {
+                    entries.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { entry ->
+                                val isSel = selected.any { it.absolutePath == entry.absolutePath }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isSel) accentColor.copy(alpha = 0.14f)
+                                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                                        )
+                                        .border(
+                                            width = if (isSel) 2.dp else 1.dp,
+                                            color = if (isSel) accentColor else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            if (entry.isDirectory) {
+                                                dirPath = entry.absolutePath
+                                            } else if (multiSelect) {
+                                                selected = if (isSel) selected.filterNot { it.absolutePath == entry.absolutePath }
+                                                else selected + entry
+                                            } else {
+                                                onSelected(listOf(entry))
+                                            }
+                                        }
+                                        .padding(5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ToolboxFileThumbnail(
+                                            file = entry,
+                                            size = 76.dp,
+                                            accentColor = accentColor,
+                                            cornerRadius = 9.dp
+                                        )
+                                        if (!entry.isDirectory && isSel) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(2.dp)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accentColor),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("✓", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = entry.name,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 2,
+                                        lineHeight = 11.sp,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (!entry.isDirectory) {
+                                        Text(
+                                            text = ToolboxEngine.formatBytesReadable(entry.length()),
+                                            fontSize = 8.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(if (entry.isDirectory) "📁" else if (isSel) "☑" else "📄", fontSize = 15.sp)
-                        Text(
-                            entry.name,
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                            repeat(3 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
+                    entries.forEach { entry ->
+                        val isSel = selected.any { it.absolutePath == entry.absolutePath }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSel) accentColor.copy(alpha = 0.14f)
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                )
+                                .border(
+                                    width = if (isSel) 1.5.dp else 1.dp,
+                                    color = if (isSel) accentColor else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    if (entry.isDirectory) {
+                                        dirPath = entry.absolutePath
+                                    } else if (multiSelect) {
+                                        selected = if (isSel) selected.filterNot { it.absolutePath == entry.absolutePath }
+                                        else selected + entry
+                                    } else {
+                                        onSelected(listOf(entry))
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ToolboxFileThumbnail(
+                                file = entry,
+                                size = 44.dp,
+                                accentColor = accentColor,
+                                cornerRadius = 8.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    entry.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!entry.isDirectory) {
+                                    Text(
+                                        "${entry.extension.uppercase()} · ${ToolboxEngine.formatBytesReadable(entry.length())}",
+                                        fontSize = 9.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (!entry.isDirectory && isSel) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("✓", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -976,6 +1399,7 @@ private fun InAppFilePickerDialog(
             if (multiSelect) {
                 Button(
                     enabled = selected.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                     onClick = { onSelected(selected) }
                 ) {
                     Text("Use (${selected.size})")
