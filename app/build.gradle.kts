@@ -8,13 +8,30 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.rustyfiles.android"
+        applicationId = "com.alokdev.asfileexplorer"
         minSdk = 24
         targetSdk = 37
         versionCode = 112
         versionName = "Ver 11.2"
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_FILE")
+            val keystorePass = System.getenv("KEYSTORE_PASSWORD")
+            val alias = System.getenv("KEY_ALIAS")
+            val keyPass = System.getenv("KEY_PASSWORD")
+            if (!keystorePath.isNullOrBlank() && file(keystorePath).exists() &&
+                !keystorePass.isNullOrBlank() && !alias.isNullOrBlank() && !keyPass.isNullOrBlank()
+            ) {
+                storeFile = file(keystorePath)
+                storePassword = keystorePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
         }
     }
 
@@ -26,7 +43,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseConfig = signingConfigs.getByName("release")
+            signingConfig = if (releaseConfig.storeFile != null) releaseConfig else signingConfigs.getByName("debug")
         }
     }
     compileOptions {

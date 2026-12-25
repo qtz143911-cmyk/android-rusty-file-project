@@ -53,6 +53,33 @@ jobs:
             echo "::notice::No rust/rf-android-ffi crate or prebuilt librf_android_ffi.so found; APK will use Kotlin/JVM engine for file ops while FFmpeg native libs remain bundled."
           fi
 
+      - name: Decode release keystore from GitHub Secrets (if configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Release signing secrets detected — decoding keystore to RUNNER_TEMP"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "HAS_RELEASE_KEY=true" >> "$GITHUB_ENV"
+            keytool -export -rfc \
+              -keystore "$RUNNER_TEMP/release.jks" \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -alias "$KEY_ALIAS" \
+              -file "$RUNNER_TEMP/upload_certificate.pem"
+            echo "=== Public SHA-256 Certificate Fingerprint ==="
+            keytool -list -v \
+              -keystore "$RUNNER_TEMP/release.jks" \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -alias "$KEY_ALIAS" | grep -E "Alias name:|Valid from:|SHA256:" || true
+          else
+            echo "::notice::Release signing secrets not set (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Building with debug signature for testing only."
+            echo "HAS_RELEASE_KEY=false" >> "$GITHUB_ENV"
+          fi
+
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
@@ -60,6 +87,10 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug & R8 Release APKs
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --console=plain
 
       - name: Verify native libraries inside APK (arm64-v8a)
@@ -80,3 +111,15 @@ jobs:
           name: as-file-explorer-ver-11.2-release-apk
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
+      - name: Upload public certificate (.pem) if signed with release key
+        if: env.HAS_RELEASE_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: as-file-explorer-ver-11.2-upload-cert
+          path: ${{ runner.temp }}/upload_certificate.pem
+          retention-days: 30
+
+      - name: Remove temporary keystore from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
