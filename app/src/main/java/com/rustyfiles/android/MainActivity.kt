@@ -180,6 +180,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Prevent screenshots, screen recording, and Recents thumbnail capture
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         val prefs = getSharedPreferences("rustyfiles_prefs", Context.MODE_PRIVATE)
         setContent {
@@ -2907,11 +2909,12 @@ private fun AppHeader(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "RustyFiles",
-                        fontSize = 21.sp,
+                        text = "AS FILE EXPLORER",
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(1.dp))
                     Row(
@@ -2928,7 +2931,7 @@ private fun AppHeader(
                                 )
                         )
                         Text(
-                            text = backendName,
+                            text = "$backendName · Ver 11.2",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3496,7 +3499,7 @@ private fun PermissionGate(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         "Grant All Files Access (MANAGE_EXTERNAL_STORAGE) to browse Internal Storage & SD Card, transfer files, and extract archives."
                     } else {
-                        "Grant storage permission so RustyFiles can browse files on this device."
+                        "Grant storage permission so AS FILE EXPLORER can browse files on this device."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

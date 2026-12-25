@@ -59,8 +59,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --console=plain
+      - name: Build Debug & R8 Release APKs
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --console=plain
 
       - name: Verify native libraries inside APK (arm64-v8a)
         run: |
@@ -70,6 +70,13 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rustyfiles-android-debug-apk
+          name: as-file-explorer-ver-11.2-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload R8 Obfuscated Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: as-file-explorer-ver-11.2-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
