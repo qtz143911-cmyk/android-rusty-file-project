@@ -137,9 +137,11 @@ import com.rustyfiles.android.ui.SkyAccent
 import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
+import com.rustyfiles.android.ui.AnalyzerBottomLeftDock
 import com.rustyfiles.android.ui.AppBottomNavBar
 import com.rustyfiles.android.ui.RefinedTopDock
 import com.rustyfiles.android.ui.ShareItemsDialog
+import com.rustyfiles.android.ui.StorageAnalyzerPieDialog
 import com.rustyfiles.android.ui.AppTab
 import com.rustyfiles.android.ui.AppThemeMode
 import com.rustyfiles.android.ui.CleanDashboardScreen
@@ -685,6 +687,30 @@ private fun RustyFilesScreen(
                                     startTransfer(clip, currentPath, label)
                                 },
                                 onCancel = { clipboard = null }
+                            )
+                        }
+                    }
+                    // Separate floating bottom-left Analyzer dock (modern Canvas pie charts + Rust engine)
+                    if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, bottom = 2.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            AnalyzerBottomLeftDock(
+                                onClick = {
+                                    val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
+                                    val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
+                                    analyzerVolume = initialVol
+                                    showAnalyzer = true
+                                    if (initialVol != null) {
+                                        loadAnalyzerPath(initialVol.rootPath)
+                                    } else {
+                                        analyzerDirResult = null
+                                        analyzerLoading = false
+                                    }
+                                }
                             )
                         }
                     }
@@ -1899,306 +1925,17 @@ private fun RustyFilesScreen(
     if (showAnalyzer) {
         val availVolumes = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
         val currentVol = analyzerVolume ?: availVolumes.firstOrNull()
-        val canAnalyzerGoBack = currentVol != null && analyzerPath.isNotEmpty() && analyzerPath != currentVol.rootPath
-
-        AlertDialog(
-            onDismissRequest = { if (!analyzerDeleting) showAnalyzer = false },
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (canAnalyzerGoBack) {
-                        Surface(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    val parent = File(analyzerPath).parentFile?.absolutePath
-                                    if (parent != null) loadAnalyzerPath(parent)
-                                },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text("←", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Storage Analysis")
-                        Text(
-                            text = if (currentVol != null)
-                                "${formatGb(currentVol.usedBytes)} / ${formatGb(currentVol.totalBytes)} · ${formatGb(currentVol.freeBytes)} free"
-                            else "Select storage",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+        StorageAnalyzerPieDialog(
+            volume = currentVol,
+            currentPath = analyzerPath,
+            result = analyzerDirResult,
+            loading = analyzerLoading,
+            onDrillDown = { nextPath -> loadAnalyzerPath(nextPath) },
+            onNavigateUp = {
+                val parent = File(analyzerPath).parentFile?.absolutePath
+                if (parent != null) loadAnalyzerPath(parent)
             },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(430.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Separate Internal & External storage selector tabs
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(availVolumes, key = { it.rootPath }) { vol ->
-                            val isSelected = currentVol?.rootPath == vol.rootPath
-                            val tag = when (vol.kind) {
-                                VolumeKind.INTERNAL -> "Internal"
-                                VolumeKind.SD_CARD -> "SD Card"
-                                VolumeKind.USB_OR_OTHER -> "External"
-                            }
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    analyzerVolume = vol
-                                    loadAnalyzerPath(vol.rootPath)
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                label = { Text(tag) }
-                            )
-                        }
-                    }
-
-                    // Current analyzed folder path bar
-                    if (currentVol != null && analyzerPath.isNotEmpty()) {
-                        val relPath = if (analyzerPath == currentVol.rootPath) {
-                            "${currentVol.label} (Root)"
-                        } else {
-                            analyzerPath.removePrefix(currentVol.rootPath).trimStart('/')
-                        }
-                        Text(
-                            text = relPath,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    // Selection action bar for Cut / Copy / Permanent Delete on selected folders
-                    AnimatedVisibility(visible = selectedAnalyzerPaths.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${selectedAnalyzerPaths.size} sel",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.weight(1f))
-                            TextButton(
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                onClick = {
-                                    val first = selectedAnalyzerPaths.firstOrNull() ?: return@TextButton
-                                    val f = File(first)
-                                    clipboard = TransferClipboard(f.absolutePath, f.name, f.isDirectory, TransferMode.CUT)
-                                    Toast.makeText(context, "Cut ready: ${f.name} — navigate & Paste", Toast.LENGTH_SHORT).show()
-                                    selectedAnalyzerPaths = emptySet()
-                                    showAnalyzer = false
-                                }
-                            ) { Text("Cut") }
-                            TextButton(
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                onClick = {
-                                    val first = selectedAnalyzerPaths.firstOrNull() ?: return@TextButton
-                                    val f = File(first)
-                                    clipboard = TransferClipboard(f.absolutePath, f.name, f.isDirectory, TransferMode.COPY)
-                                    Toast.makeText(context, "Copy ready: ${f.name} — navigate & Paste", Toast.LENGTH_SHORT).show()
-                                    selectedAnalyzerPaths = emptySet()
-                                    showAnalyzer = false
-                                }
-                            ) { Text("Copy") }
-                            TextButton(
-                                enabled = !analyzerDeleting,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                onClick = {
-                                    val targets = selectedAnalyzerPaths.toList()
-                                    analyzerDeleting = true
-                                    scope.launch {
-                                        val totalRemoved = withContext(Dispatchers.IO) {
-                                            targets.sumOf { p -> deletePermanentlyNoResidue(context, File(p)) }
-                                        }
-                                        analyzerDeleting = false
-                                        selectedAnalyzerPaths = emptySet()
-                                        Toast.makeText(
-                                            context,
-                                            "Deleted $totalRemoved item(s) permanently",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        refreshTick++
-                                        loadAnalyzerPath(analyzerPath)
-                                    }
-                                }
-                            ) {
-                                Text(
-                                    if (analyzerDeleting) "..." else "Delete",
-                                    color = Color(0xFFF87171),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        val analysis = analyzerDirResult
-                        if (analyzerLoading) {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator()
-                                Text(
-                                    "Scanning sub-folders...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else if (analysis == null || (analysis.folders.isEmpty() && analysis.looseFilesCount == 0L)) {
-                            Text(
-                                "No sub-folders or files here.",
-                                modifier = Modifier.align(Alignment.Center),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            val badgeColor = when (currentVol?.kind) {
-                                VolumeKind.SD_CARD -> Color(0xFF4ADE80)
-                                VolumeKind.USB_OR_OTHER -> Color(0xFFFBBF24)
-                                else -> SkyAccent
-                            }
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                items(analysis.folders, key = { it.path }) { folder ->
-                                    val checked = folder.path in selectedAnalyzerPaths
-                                    val pct = (folder.percentOfVolume * 100).toInt()
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { loadAnalyzerPath(folder.path) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Checkbox(
-                                                    checked = checked,
-                                                    onCheckedChange = { isChecked ->
-                                                        selectedAnalyzerPaths = if (isChecked) {
-                                                            selectedAnalyzerPaths + folder.path
-                                                        } else {
-                                                            selectedAnalyzerPaths - folder.path
-                                                        }
-                                                    },
-                                                    modifier = Modifier.size(28.dp)
-                                                )
-                                                FolderGlyph(tint = activeFolderColor, size = 20.dp)
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = folder.name,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = "${folder.fileCount} files · ${folder.folderCount} sub-folders",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                                Column(horizontalAlignment = Alignment.End) {
-                                                    Text(
-                                                        text = formatSizeGbPreferred(folder.totalBytes),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                    Text(
-                                                        text = "$pct%",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = badgeColor
-                                                    )
-                                                }
-                                            }
-                                            LinearProgressIndicator(
-                                                progress = { folder.percentOfVolume },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(4.dp)
-                                                    .clip(RoundedCornerShape(4.dp)),
-                                                color = badgeColor,
-                                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                                            )
-                                        }
-                                    }
-                                }
-
-                                if (analysis.looseFilesCount > 0L) {
-                                    item {
-                                        Text(
-                                            text = "Files in this folder: ${analysis.looseFilesCount} · ${formatSizeGbPreferred(analysis.looseFilesBytes)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !analyzerLoading && currentVol != null,
-                    onClick = {
-                        if (currentVol != null) {
-                            activeVolumePath = currentVol.rootPath
-                            currentPath = analyzerPath.ifEmpty { currentVol.rootPath }
-                            query = ""
-                            deepSearch = false
-                            showAnalyzer = false
-                        }
-                    }
-                ) {
-                    Text("Open Here")
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        enabled = !analyzerLoading && analyzerPath.isNotEmpty(),
-                        onClick = { loadAnalyzerPath(analyzerPath) }
-                    ) { Text("Rescan") }
-                    TextButton(onClick = { showAnalyzer = false }) { Text("Close") }
-                }
-            }
+            onDismiss = { showAnalyzer = false }
         )
     }
 

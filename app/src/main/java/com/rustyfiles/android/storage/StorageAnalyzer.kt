@@ -26,12 +26,14 @@ data class DirectoryAnalysis(
     val looseFilesCount: Long,
     val looseFilesBytes: Long,
     val totalFiles: Long,
-    val totalBytes: Long
+    val totalBytes: Long,
+    val engineUsed: String = "JVM Fallback"
 )
 
 /**
  * Computes recursive file counts and byte/GB usage per folder and sub-folder
  * across Internal Storage and External SD Card / USB volumes.
+ * Prefers the native Rust engine (`librf_android_ffi.so` via UniFFI) when loaded.
  */
 object StorageAnalyzer {
     private const val MAX_DEPTH = 10
@@ -49,11 +51,46 @@ object StorageAnalyzer {
         )
     }
 
+    private fun tryRustAnalyze(dirPath: String): DirectoryAnalysis? {
+        return try {
+            val ktClass = Class.forName("uniffi.rf_android_ffi.Rf_android_ffiKt")
+            val method = ktClass.getMethod("analyzeDirectory", String::class.java, Int::class.javaPrimitiveType)
+            val res = method.invoke(null, dirPath, MAX_DEPTH) ?: return null
+            val resClass = res.javaClass
+            val rawFolders = resClass.getMethod("getFolders").invoke(res) as? List<*> ?: emptyList<Any>()
+            val folders = rawFolders.mapNotNull { item ->
+                if (item == null) return@mapNotNull null
+                val c = item.javaClass
+                FolderUsage(
+                    name = c.getMethod("getName").invoke(item) as String,
+                    path = c.getMethod("getPath").invoke(item) as String,
+                    fileCount = (c.getMethod("getFileCount").invoke(item) as Number).toLong(),
+                    folderCount = (c.getMethod("getFolderCount").invoke(item) as Number).toLong(),
+                    totalBytes = (c.getMethod("getTotalBytes").invoke(item) as Number).toLong(),
+                    percentOfVolume = (c.getMethod("getPercent").invoke(item) as Number).toFloat()
+                )
+            }
+            DirectoryAnalysis(
+                path = resClass.getMethod("getPath").invoke(res) as String,
+                folders = folders,
+                looseFilesCount = (resClass.getMethod("getLooseFilesCount").invoke(res) as Number).toLong(),
+                looseFilesBytes = (resClass.getMethod("getLooseFilesBytes").invoke(res) as Number).toLong(),
+                totalFiles = (resClass.getMethod("getTotalFiles").invoke(res) as Number).toLong(),
+                totalBytes = (resClass.getMethod("getTotalBytes").invoke(res) as Number).toLong(),
+                engineUsed = "Rust Engine (UniFFI arm64-v8a)"
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /**
      * Analyzes any folder path and returns its immediate sub-folders ranked largest-first,
      * along with recursive file counts, subfolder counts, and GB/MB sizes.
      */
     fun analyzeDirectory(dirPath: String): DirectoryAnalysis {
+        tryRustAnalyze(dirPath)?.let { return it }
+
         val root = File(dirPath)
         if (!root.exists() || !root.isDirectory) {
             return DirectoryAnalysis(
@@ -62,7 +99,8 @@ object StorageAnalyzer {
                 looseFilesCount = 0L,
                 looseFilesBytes = 0L,
                 totalFiles = 0L,
-                totalBytes = 0L
+                totalBytes = 0L,
+                engineUsed = "JVM Fallback"
             )
         }
 

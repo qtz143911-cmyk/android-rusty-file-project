@@ -569,6 +569,152 @@ pub fn rename_plan(steps: Vec<RenameStep>) -> Vec<RenameStep> {
     steps
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FolderUsageStat {
+    pub name: String,
+    pub path: String,
+    pub file_count: u64,
+    pub folder_count: u64,
+    pub total_bytes: u64,
+    pub percent: f32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DirectoryAnalysisResult {
+    pub path: String,
+    pub folders: Vec<FolderUsageStat>,
+    pub loose_files_count: u64,
+    pub loose_files_bytes: u64,
+    pub total_files: u64,
+    pub total_bytes: u64,
+}
+
+fn measure_folder_rust(root: &Path, max_depth: u32) -> (u64, u64, u64) {
+    let mut files = 0u64;
+    let mut folders = 0u64;
+    let mut bytes = 0u64;
+    let mut visited = HashSet::new();
+    let mut queue = VecDeque::new();
+    queue.push_back((root.to_path_buf(), 0u32));
+    const MAX_FILES: u64 = 30_000;
+
+    while let Some((dir, depth)) = queue.pop_front() {
+        if depth > max_depth || files >= MAX_FILES {
+            break;
+        }
+        let path_str = dir.to_string_lossy();
+        if path_str.contains("/Android/data") || path_str.contains("/Android/obb") {
+            continue;
+        }
+        let canon = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        if !visited.insert(canon) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if files >= MAX_FILES {
+                break;
+            }
+            let p = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                folders += 1;
+                if depth < max_depth {
+                    queue.push_back((p, depth + 1));
+                }
+            } else {
+                files += 1;
+                bytes += meta.len();
+            }
+        }
+    }
+    (files, folders, bytes)
+}
+
+#[uniffi::export]
+pub fn analyze_directory(dir_path: String, max_depth: u32) -> DirectoryAnalysisResult {
+    let root = Path::new(&dir_path);
+    if !root.exists() || !root.is_dir() {
+        return DirectoryAnalysisResult {
+            path: dir_path,
+            folders: Vec::new(),
+            loose_files_count: 0,
+            loose_files_bytes: 0,
+            total_files: 0,
+            total_bytes: 0,
+        };
+    }
+
+    let Ok(entries) = fs::read_dir(root) else {
+        return DirectoryAnalysisResult {
+            path: dir_path,
+            folders: Vec::new(),
+            loose_files_count: 0,
+            loose_files_bytes: 0,
+            total_files: 0,
+            total_bytes: 0,
+        };
+    };
+
+    let mut loose_files_count = 0u64;
+    let mut loose_files_bytes = 0u64;
+    let mut total_files = 0u64;
+    let mut total_bytes = 0u64;
+    let mut folders = Vec::new();
+    let depth_limit = max_depth.clamp(1, 16);
+
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            let (fc, dc, tb) = measure_folder_rust(&p, depth_limit);
+            total_files += fc;
+            total_bytes += tb;
+            folders.push(FolderUsageStat {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                path: p.to_string_lossy().into_owned(),
+                file_count: fc,
+                folder_count: dc,
+                total_bytes: tb,
+                percent: 0.0,
+            });
+        } else {
+            let len = meta.len();
+            loose_files_count += 1;
+            loose_files_bytes += len;
+            total_files += 1;
+            total_bytes += len;
+        }
+    }
+
+    let denom = total_bytes.max(1) as f32;
+    for f in &mut folders {
+        f.percent = (f.total_bytes as f32 / denom).clamp(0.0, 1.0);
+    }
+    folders.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));
+
+    DirectoryAnalysisResult {
+        path: dir_path,
+        folders,
+        loose_files_count,
+        loose_files_bytes,
+        total_files,
+        total_bytes,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,5 +808,30 @@ mod tests {
         );
         assert_eq!(out[0].name, "AS_photo_v1.jpg");
         assert!(out[0].error.is_none());
+    }
+
+    #[test]
+    fn analyze_directory_computes_nested_sizes_and_percentages() {
+        let base = std::env::temp_dir().join(format!("rf_analyze_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("Big").join("Sub")).unwrap();
+        fs::create_dir_all(base.join("Small")).unwrap();
+        fs::write(base.join("Big").join("Sub").join("data.bin"), vec![1u8; 300]).unwrap();
+        fs::write(base.join("Small").join("tiny.txt"), vec![2u8; 100]).unwrap();
+        fs::write(base.join("loose.txt"), vec![3u8; 100]).unwrap();
+
+        let res = analyze_directory(base.to_string_lossy().into_owned(), 8);
+        assert_eq!(res.total_bytes, 500);
+        assert_eq!(res.total_files, 3);
+        assert_eq!(res.loose_files_count, 1);
+        assert_eq!(res.loose_files_bytes, 100);
+        assert_eq!(res.folders.len(), 2);
+        assert_eq!(res.folders[0].name, "Big");
+        assert_eq!(res.folders[0].total_bytes, 300);
+        assert!((res.folders[0].percent - 0.6).abs() < 0.01);
+        assert_eq!(res.folders[1].name, "Small");
+        assert_eq!(res.folders[1].total_bytes, 100);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
