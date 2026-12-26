@@ -409,45 +409,6 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Quick access section
-        Text(
-            text = "Quick access",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        val quickFolders = listOf("Download", "Pictures", "DCIM", "Music", "Documents", "Movies")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            quickFolders.forEach { folderName ->
-                val target = File(rootPath, folderName)
-                if (target.exists() && target.isDirectory) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { onOpenFolder(target.absolutePath) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FolderGlyph(tint = MaterialTheme.colorScheme.primary, size = 18.dp)
-                        Text(
-                            text = folderName,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-
         Spacer(Modifier.height(10.dp))
     }
 }

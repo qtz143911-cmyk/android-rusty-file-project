@@ -1,15 +1,24 @@
 package com.rustyfiles.android.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +36,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +50,90 @@ import com.rustyfiles.android.network.FerryManager
 import com.rustyfiles.android.network.FerryVisibility
 import java.io.File
 import java.util.Locale
+
+@Composable
+private fun FerryCanvasRadarHeader(
+    active: Boolean,
+    deviceCount: Int
+) {
+    val inf = rememberInfiniteTransition(label = "ferry_radar_hdr")
+    val ring1 by inf.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "r1"
+    )
+    val ring2 by inf.animateFloat(
+        initialValue = 0.60f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "r2"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = if (active) listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
+                    else listOf(Color(0xFF1E293B), Color(0xFF334155))
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(48.dp)) {
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val maxR = size.minDimension / 2f - 2f
+                drawCircle(
+                    color = Color.White.copy(alpha = if (active) (1f - ring1) * 0.65f else 0.18f),
+                    radius = maxR * ring1,
+                    center = c,
+                    style = Stroke(width = 2.2f)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = if (active) (1f - ring2) * 0.55f else 0.12f),
+                    radius = maxR * ring2,
+                    center = c,
+                    style = Stroke(width = 1.8f)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = if (active) 0.28f else 0.12f),
+                    radius = maxR * 0.42f,
+                    center = c
+                )
+                drawCircle(
+                    color = if (active) Color(0xFFDCFA63) else Color.White.copy(alpha = 0.7f),
+                    radius = 5.5f,
+                    center = c
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (active) "Ferry Radar Active" else "Ferry Standby",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+            )
+            Text(
+                text = if (active) "$deviceCount nearby device${if (deviceCount == 1) "" else "s"} on Wi-Fi / LAN"
+                else "Enable Ferry to discover local devices",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 11.5.sp
+            )
+        }
+    }
+}
 
 @Composable
 fun FerrySettingsDialogContent(
@@ -58,6 +154,8 @@ fun FerrySettingsDialogContent(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        FerryCanvasRadarHeader(active = enabled, deviceCount = devices.size)
+
         if (sendTarget != null) {
             Text(
                 text = "Send \"${sendTarget.name}\" with Ferry",

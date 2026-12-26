@@ -138,6 +138,7 @@ import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
 import com.rustyfiles.android.ui.AnalyzerBottomLeftDock
+import com.rustyfiles.android.ui.FerryBottomDockButton
 import com.rustyfiles.android.ui.AppBottomNavBar
 import com.rustyfiles.android.ui.RefinedTopDock
 import com.rustyfiles.android.ui.ShareItemsDialog
@@ -356,7 +357,7 @@ private fun RustyFilesScreen(
     var folderColorId by remember(accentColorId) { mutableStateOf(accentColorId) }
     val activeFolderColor = remember(accentColorId) { folderColorById(accentColorId) }
     var folderIconSizeDp by remember {
-        mutableFloatStateOf(prefs.getFloat("folder_icon_size", 44f).coerceIn(32f, 72f))
+        mutableFloatStateOf(prefs.getFloat("folder_icon_size", 72f).coerceIn(72f, 100f))
     }
     var gridColumns by remember {
         mutableIntStateOf(prefs.getInt("grid_columns", 4).coerceIn(3, 6))
@@ -690,13 +691,14 @@ private fun RustyFilesScreen(
                             )
                         }
                     }
-                    // Separate floating bottom-left Analyzer dock (modern Canvas pie charts + Rust engine)
+                    // Separate floating Analyzer & Ferry docks anchored above the bottom nav bar
                     if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, bottom = 2.dp),
-                            contentAlignment = Alignment.CenterStart
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             AnalyzerBottomLeftDock(
                                 onClick = {
@@ -712,7 +714,27 @@ private fun RustyFilesScreen(
                                     }
                                 }
                             )
+                            FerryBottomDockButton(
+                                ferryOn = ferryEnabled,
+                                onClick = {
+                                    ferrySendTarget = null
+                                    showFerryDialog = true
+                                }
+                            )
                         }
+                    }
+                    // Search bar moved into bottom navigation panel (removed from top of Browse view)
+                    if (activeTab == AppTab.BROWSE && !browseSelectMode && browseSelectedPaths.isEmpty()) {
+                        SearchBarBox(
+                            query = query,
+                            deepSearch = deepSearch,
+                            onQueryChange = { query = it },
+                            onClear = {
+                                query = ""
+                                deepSearch = false
+                            },
+                            onToggleDeep = { deepSearch = !deepSearch }
+                        )
                     }
                     AppBottomNavBar(
                         activeTab = activeTab,
@@ -1039,19 +1061,6 @@ private fun RustyFilesScreen(
                     }
                 }
 
-                // Quick shortcuts when at root & not searching
-                AnimatedVisibility(visible = isAtRoot && query.isBlank()) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
-                        QuickShortcutsRow(
-                            rootPath = activeRootPath,
-                            onNavigate = { target ->
-                                currentPath = target
-                                query = ""
-                            }
-                        )
-                    }
-                }
-
                 // Breadcrumb path navigation
                 BreadcrumbBar(
                     rootLabel = if (activeVolume?.kind == VolumeKind.SD_CARD) activeVolume.label else "Internal",
@@ -1062,18 +1071,6 @@ private fun RustyFilesScreen(
                         query = ""
                         deepSearch = false
                     }
-                )
-
-                // Search bar
-                SearchBarBox(
-                    query = query,
-                    deepSearch = deepSearch,
-                    onQueryChange = { query = it },
-                    onClear = {
-                        query = ""
-                        deepSearch = false
-                    },
-                    onToggleDeep = { deepSearch = !deepSearch }
                 )
 
                 // Compact Filter & Sort pills row
@@ -1920,21 +1917,115 @@ private fun RustyFilesScreen(
         )
     }
 
-    // Storage Analysis Dialog: Separate Internal & External tabs, sub-folder drill-down,
-    // and multi-select checkboxes with Cut / Copy / Permanent Delete.
+    // Storage Analysis Dialog: Powered by native Rust engine with Canvas Pie & subfolder bar,
+    // multi-select checkboxes for files & folders, and tabular Cut/Copy/Move/Paste/Delete.
     if (showAnalyzer) {
         val availVolumes = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
         val currentVol = analyzerVolume ?: availVolumes.firstOrNull()
+        val hasAnyClip = clipboard != null || batchClipboardFiles.isNotEmpty()
+        val clipSummary = when {
+            batchClipboardFiles.isNotEmpty() -> "${batchClipboardFiles.size} item(s) ready to ${batchClipboardMode.name.lowercase()}"
+            clipboard != null -> "${clipboard!!.name} ready to ${clipboard!!.mode.name.lowercase()}"
+            else -> null
+        }
         StorageAnalyzerPieDialog(
             volume = currentVol,
             currentPath = analyzerPath,
             result = analyzerDirResult,
             loading = analyzerLoading,
+            hasClipboard = hasAnyClip,
+            clipboardSummary = clipSummary,
             onDrillDown = { nextPath -> loadAnalyzerPath(nextPath) },
             onNavigateUp = {
                 val parent = File(analyzerPath).parentFile?.absolutePath
                 if (parent != null) loadAnalyzerPath(parent)
             },
+            onOpenFile = { file -> FileOpener.openWithChooser(context, file.absolutePath) },
+            onCopySelected = { files ->
+                if (files.size == 1) {
+                    val f = files.first()
+                    clipboard = TransferClipboard(f.absolutePath, f.name, f.isDirectory, TransferMode.COPY)
+                    batchClipboardFiles = emptyList()
+                } else if (files.isNotEmpty()) {
+                    batchClipboardFiles = files
+                    batchClipboardMode = TransferMode.COPY
+                    clipboard = null
+                }
+                Toast.makeText(context, "Copied ${files.size} item(s)", Toast.LENGTH_SHORT).show()
+            },
+            onCutSelected = { files ->
+                if (files.size == 1) {
+                    val f = files.first()
+                    clipboard = TransferClipboard(f.absolutePath, f.name, f.isDirectory, TransferMode.CUT)
+                    batchClipboardFiles = emptyList()
+                } else if (files.isNotEmpty()) {
+                    batchClipboardFiles = files
+                    batchClipboardMode = TransferMode.CUT
+                    clipboard = null
+                }
+                Toast.makeText(context, "Cut ${files.size} item(s)", Toast.LENGTH_SHORT).show()
+            },
+            onMoveSelected = { files ->
+                if (files.size == 1) {
+                    val f = files.first()
+                    clipboard = TransferClipboard(f.absolutePath, f.name, f.isDirectory, TransferMode.CUT)
+                    batchClipboardFiles = emptyList()
+                } else if (files.isNotEmpty()) {
+                    batchClipboardFiles = files
+                    batchClipboardMode = TransferMode.CUT
+                    clipboard = null
+                }
+                Toast.makeText(context, "Ready to move ${files.size} item(s) — open destination & tap Paste", Toast.LENGTH_SHORT).show()
+            },
+            onPasteHere = {
+                val destDir = File(analyzerPath)
+                if (destDir.exists() && destDir.isDirectory) {
+                    val destLabel = destDir.name.ifBlank { currentVol?.label ?: "Storage" }
+                    val single = clipboard
+                    if (single != null) {
+                        startTransfer(single, destDir.absolutePath, destLabel)
+                        if (single.mode == TransferMode.CUT) clipboard = null
+                        loadAnalyzerPath(analyzerPath)
+                    } else if (batchClipboardFiles.isNotEmpty()) {
+                        val toPaste = batchClipboardFiles
+                        val mode = batchClipboardMode
+                        batchClipboardFiles = emptyList()
+                        scope.launch {
+                            var ok = 0
+                            withContext(Dispatchers.IO) {
+                                toPaste.forEach { src ->
+                                    if (src.exists()) {
+                                        runCatching {
+                                            FileTransferManager.executeTransfer(
+                                                TransferClipboard(src.absolutePath, src.name, src.isDirectory, mode),
+                                                destDir.absolutePath
+                                            )
+                                            ok++
+                                        }
+                                    }
+                                }
+                            }
+                            Toast.makeText(context, "Pasted $ok/${toPaste.size} item(s)", Toast.LENGTH_SHORT).show()
+                            refreshTick++
+                            loadAnalyzerPath(analyzerPath)
+                        }
+                    }
+                }
+            },
+            onDeleteSelected = { files ->
+                scope.launch {
+                    var ok = 0
+                    withContext(Dispatchers.IO) {
+                        files.forEach { f ->
+                            if (deletePermanentlyNoResidue(context, f) > 0) ok++
+                        }
+                    }
+                    Toast.makeText(context, "Permanently deleted $ok item(s)", Toast.LENGTH_SHORT).show()
+                    refreshTick++
+                    loadAnalyzerPath(analyzerPath)
+                }
+            },
+            onRescan = { loadAnalyzerPath(analyzerPath) },
             onDismiss = { showAnalyzer = false }
         )
     }

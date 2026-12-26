@@ -11,6 +11,13 @@ data class FolderUsage(
     val percentOfVolume: Float
 )
 
+data class LooseFileUsage(
+    val name: String,
+    val path: String,
+    val sizeBytes: Long,
+    val modifiedMs: Long
+)
+
 data class VolumeAnalysis(
     val volume: StorageVolumeInfo,
     val folders: List<FolderUsage>,
@@ -23,6 +30,7 @@ data class VolumeAnalysis(
 data class DirectoryAnalysis(
     val path: String,
     val folders: List<FolderUsage>,
+    val looseFiles: List<LooseFileUsage> = emptyList(),
     val looseFilesCount: Long,
     val looseFilesBytes: Long,
     val totalFiles: Long,
@@ -31,9 +39,9 @@ data class DirectoryAnalysis(
 )
 
 /**
- * Computes recursive file counts and byte/GB usage per folder and sub-folder
- * across Internal Storage and External SD Card / USB volumes.
- * Prefers the native Rust engine (`librf_android_ffi.so` via UniFFI) when loaded.
+ * Computes recursive file counts, byte/GB usage per folder and sub-folder,
+ * AND lists all individual loose files inside the opened folder.
+ * Uses the native Rust engine (`librf_android_ffi.so` via UniFFI) whenever loaded.
  */
 object StorageAnalyzer {
     private const val MAX_DEPTH = 10
@@ -54,7 +62,11 @@ object StorageAnalyzer {
     private fun tryRustAnalyze(dirPath: String): DirectoryAnalysis? {
         return try {
             val ktClass = Class.forName("uniffi.rf_android_ffi.Rf_android_ffiKt")
-            val method = ktClass.getMethod("analyzeDirectory", String::class.java, Int::class.javaPrimitiveType)
+            val method = ktClass.methods.firstOrNull { m ->
+                (m.name == "analyzeDirectory" || m.name.startsWith("analyzeDirectory-")) &&
+                    m.parameterTypes.size == 2 &&
+                    m.parameterTypes[0] == String::class.java
+            } ?: return null
             val res = method.invoke(null, dirPath, MAX_DEPTH) ?: return null
             val resClass = res.javaClass
             val rawFolders = resClass.getMethod("getFolders").invoke(res) as? List<*> ?: emptyList<Any>()
@@ -70,9 +82,25 @@ object StorageAnalyzer {
                     percentOfVolume = (c.getMethod("getPercent").invoke(item) as Number).toFloat()
                 )
             }
+            val rawLoose = try {
+                resClass.getMethod("getLooseFiles").invoke(res) as? List<*> ?: emptyList<Any>()
+            } catch (_: Throwable) {
+                emptyList<Any>()
+            }
+            val looseFiles = rawLoose.mapNotNull { item ->
+                if (item == null) return@mapNotNull null
+                val c = item.javaClass
+                LooseFileUsage(
+                    name = c.getMethod("getName").invoke(item) as String,
+                    path = c.getMethod("getPath").invoke(item) as String,
+                    sizeBytes = (c.getMethod("getSize").invoke(item) as Number).toLong(),
+                    modifiedMs = (c.getMethod("getModifiedMs").invoke(item) as Number).toLong()
+                )
+            }
             DirectoryAnalysis(
                 path = resClass.getMethod("getPath").invoke(res) as String,
                 folders = folders,
+                looseFiles = looseFiles,
                 looseFilesCount = (resClass.getMethod("getLooseFilesCount").invoke(res) as Number).toLong(),
                 looseFilesBytes = (resClass.getMethod("getLooseFilesBytes").invoke(res) as Number).toLong(),
                 totalFiles = (resClass.getMethod("getTotalFiles").invoke(res) as Number).toLong(),
@@ -85,8 +113,8 @@ object StorageAnalyzer {
     }
 
     /**
-     * Analyzes any folder path and returns its immediate sub-folders ranked largest-first,
-     * along with recursive file counts, subfolder counts, and GB/MB sizes.
+     * Analyzes any folder path and returns its immediate sub-folders ranked largest-first
+     * PLUS every individual file inside that folder ranked largest-first.
      */
     fun analyzeDirectory(dirPath: String): DirectoryAnalysis {
         tryRustAnalyze(dirPath)?.let { return it }
@@ -96,6 +124,7 @@ object StorageAnalyzer {
             return DirectoryAnalysis(
                 path = dirPath,
                 folders = emptyList(),
+                looseFiles = emptyList(),
                 looseFilesCount = 0L,
                 looseFilesBytes = 0L,
                 totalFiles = 0L,
@@ -110,6 +139,7 @@ object StorageAnalyzer {
         var totalFiles = 0L
         var totalBytes = 0L
         val rawFolders = mutableListOf<FolderUsage>()
+        val looseFiles = mutableListOf<LooseFileUsage>()
 
         for (child in children) {
             if (child.isDirectory) {
@@ -132,6 +162,14 @@ object StorageAnalyzer {
                 looseFilesBytes += len
                 totalFiles++
                 totalBytes += len
+                looseFiles.add(
+                    LooseFileUsage(
+                        name = child.name,
+                        path = child.absolutePath,
+                        sizeBytes = len,
+                        modifiedMs = child.lastModified()
+                    )
+                )
             }
         }
 
@@ -141,14 +179,17 @@ object StorageAnalyzer {
                 f.copy(percentOfVolume = (f.totalBytes.toFloat() / denom).coerceIn(0f, 1f))
             }
             .sortedByDescending { it.totalBytes }
+        val sortedLoose = looseFiles.sortedByDescending { it.sizeBytes }
 
         return DirectoryAnalysis(
             path = dirPath,
             folders = sortedFolders,
+            looseFiles = sortedLoose,
             looseFilesCount = looseFilesCount,
             looseFilesBytes = looseFilesBytes,
             totalFiles = totalFiles,
-            totalBytes = totalBytes
+            totalBytes = totalBytes,
+            engineUsed = "JVM Fallback"
         )
     }
 

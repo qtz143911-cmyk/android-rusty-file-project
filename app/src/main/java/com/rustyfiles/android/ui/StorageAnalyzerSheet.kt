@@ -1,7 +1,11 @@
 package com.rustyfiles.android.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -47,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,31 +91,31 @@ fun AnalyzerBottomLeftDock(
     Row(
         modifier = modifier
             .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(24.dp),
+                elevation = 10.dp,
+                shape = RoundedCornerShape(22.dp),
                 ambientColor = Color(0xFF6366F1).copy(alpha = 0.35f),
                 spotColor = Color(0xFF06B6D4).copy(alpha = 0.40f)
             )
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(
                 Brush.horizontalGradient(
                     colors = listOf(Color(0xFF4F46E5), Color(0xFF0891B2))
                 )
             )
-            .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(24.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(22.dp))
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Canvas(modifier = Modifier.size(18.dp)) {
+        Canvas(modifier = Modifier.size(17.dp)) {
             val w = size.width
             val h = size.height
-            val stroke = Stroke(width = w * 0.13f, cap = StrokeCap.Round)
+            val stroke = Stroke(width = w * 0.14f, cap = StrokeCap.Round)
             drawArc(
                 color = Color.White,
                 startAngle = -90f,
@@ -132,7 +137,78 @@ fun AnalyzerBottomLeftDock(
         }
         Text(
             text = "Analyzer",
-            fontSize = 11.5.sp,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Separate modern Canvas API Ferry Local Transfer dock button next to the Analyzer dock.
+ */
+@Composable
+fun FerryBottomDockButton(
+    ferryOn: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val inf = rememberInfiniteTransition(label = "ferry_pulse")
+    val pulse by inf.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ferry_wave_alpha"
+    )
+    Row(
+        modifier = modifier
+            .shadow(
+                elevation = 10.dp,
+                shape = RoundedCornerShape(22.dp),
+                ambientColor = Color(0xFFF59E0B).copy(alpha = 0.35f),
+                spotColor = Color(0xFFEA580C).copy(alpha = 0.40f)
+            )
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = if (ferryOn) listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
+                    else listOf(Color(0xFF334155), Color(0xFF475569))
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Canvas(modifier = Modifier.size(17.dp)) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val maxR = size.minDimension / 2f
+            drawCircle(color = Color.White, radius = maxR * 0.22f, center = c)
+            drawCircle(
+                color = Color.White.copy(alpha = if (ferryOn) pulse else 0.55f),
+                radius = maxR * 0.54f,
+                center = c,
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (ferryOn) (1.25f - pulse).coerceIn(0.25f, 0.85f) else 0.35f),
+                radius = maxR * 0.88f,
+                center = c,
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+        }
+        Text(
+            text = if (ferryOn) "Ferry ON" else "Ferry",
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 1
@@ -142,6 +218,9 @@ fun AnalyzerBottomLeftDock(
 
 /**
  * Modern Compose Canvas API Storage Analyzer dialog powered by the native Rust engine.
+ * Includes animated Donut/Pie chart, Canvas proportional subfolder bar,
+ * multi-select checkboxes for folders AND loose files, and a tabular
+ * Cut / Copy / Move / Paste / Delete action grid.
  */
 @Composable
 fun StorageAnalyzerPieDialog(
@@ -149,12 +228,28 @@ fun StorageAnalyzerPieDialog(
     currentPath: String,
     result: DirectoryAnalysis?,
     loading: Boolean,
+    hasClipboard: Boolean,
+    clipboardSummary: String?,
     onDrillDown: (String) -> Unit,
     onNavigateUp: () -> Unit,
+    onOpenFile: (File) -> Unit,
+    onCopySelected: (List<File>) -> Unit,
+    onCutSelected: (List<File>) -> Unit,
+    onMoveSelected: (List<File>) -> Unit,
+    onPasteHere: () -> Unit,
+    onDeleteSelected: (List<File>) -> Unit,
+    onRescan: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val rootPath = volume?.rootPath ?: currentPath
     val canGoUp = currentPath.isNotBlank() && currentPath != rootPath
+    var selectedPaths by remember(currentPath, result) { mutableStateOf<Set<String>>(emptySet()) }
+
+    fun toggleSelect(path: String) {
+        val next = selectedPaths.toMutableSet()
+        if (!next.add(path)) next.remove(path)
+        selectedPaths = next
+    }
 
     val slices = remember(result) {
         if (result == null || result.totalBytes <= 0L) return@remember emptyList<PieSlice>()
@@ -173,7 +268,7 @@ fun StorageAnalyzerPieDialog(
         if (otherBytes > 0L) {
             out.add(
                 PieSlice(
-                    label = if (otherFoldersBytes > 0L) "Other & Files" else "Loose files",
+                    label = if (otherFoldersBytes > 0L) "Other & Files" else "Files here",
                     bytes = otherBytes,
                     percent = (otherBytes.toFloat() / result.totalBytes.coerceAtLeast(1L)).coerceIn(0f, 1f),
                     color = PIE_PALETTE.last()
@@ -185,16 +280,17 @@ fun StorageAnalyzerPieDialog(
 
     var selectedSliceIdx by remember(result) { mutableStateOf<Int?>(null) }
     var animTarget by remember(result) { mutableStateOf(0f) }
-    LaunchedEffect(result) {
-        animTarget = 1f
-    }
+    LaunchedEffect(result) { animTarget = 1f }
     val sweepFactor by animateFloatAsState(
         targetValue = animTarget,
-        animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 780, easing = FastOutSlowInEasing),
         label = "pie_sweep"
     )
 
     val isRust = result?.engineUsed?.startsWith("Rust") == true
+    val selectedFiles = remember(selectedPaths) {
+        selectedPaths.map { File(it) }.filter { it.exists() }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -227,224 +323,393 @@ fun StorageAnalyzerPieDialog(
                         color = if (isRust) Color(0xFF10B981) else Color(0xFFF59E0B)
                     )
                 }
+                if (selectedPaths.isNotEmpty()) {
+                    Text(
+                        text = "${selectedPaths.size} sel",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
+                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (loading) {
                     Spacer(Modifier.height(24.dp))
                     CircularProgressIndicator(strokeWidth = 3.dp)
                     Text("Analyzing with Rust engine...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(24.dp))
-                } else if (result == null || result.totalBytes == 0L) {
-                    Text("No files found in this folder.", style = MaterialTheme.typography.bodySmall)
+                } else if (result == null) {
+                    Text("Unable to read this folder.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     // Animated Modern Canvas Donut / Pie Chart
                     val focused = selectedSliceIdx?.let { slices.getOrNull(it) }
-                    Box(
-                        modifier = Modifier.size(196.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.size(186.dp)) {
-                            val strokeW = 28.dp.toPx()
-                            val inset = strokeW / 2f
-                            val arcSize = Size(size.width - strokeW, size.height - strokeW)
-                            val topLeft = Offset(inset, inset)
+                    if (result.totalBytes > 0L) {
+                        Box(
+                            modifier = Modifier.size(176.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.size(168.dp)) {
+                                val strokeW = 24.dp.toPx()
+                                val inset = strokeW / 2f
+                                val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                                val topLeft = Offset(inset, inset)
 
-                            // Track ring
-                            drawArc(
-                                color = Color.Gray.copy(alpha = 0.14f),
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = arcSize,
-                                style = Stroke(width = strokeW)
-                            )
-
-                            var startAngle = -90f
-                            val gap = if (slices.size > 1) 2.5f else 0f
-                            slices.forEachIndexed { idx, slice ->
-                                val rawSweep = (slice.percent * 360f * sweepFactor)
-                                val sweep = (rawSweep - gap).coerceAtLeast(1.5f)
-                                val isSel = selectedSliceIdx == idx
                                 drawArc(
-                                    color = if (selectedSliceIdx == null || isSel) slice.color else slice.color.copy(alpha = 0.35f),
-                                    startAngle = startAngle,
-                                    sweepAngle = sweep,
+                                    color = Color.Gray.copy(alpha = 0.14f),
+                                    startAngle = 0f,
+                                    sweepAngle = 360f,
                                     useCenter = false,
                                     topLeft = topLeft,
                                     size = arcSize,
-                                    style = Stroke(
-                                        width = if (isSel) strokeW + 6.dp.toPx() else strokeW,
-                                        cap = StrokeCap.Butt
-                                    )
+                                    style = Stroke(width = strokeW)
                                 )
-                                startAngle += rawSweep
+
+                                var startAngle = -90f
+                                val gap = if (slices.size > 1) 2.5f else 0f
+                                slices.forEachIndexed { idx, slice ->
+                                    val rawSweep = (slice.percent * 360f * sweepFactor)
+                                    val sweep = (rawSweep - gap).coerceAtLeast(1.5f)
+                                    val isSel = selectedSliceIdx == idx
+                                    drawArc(
+                                        color = if (selectedSliceIdx == null || isSel) slice.color else slice.color.copy(alpha = 0.35f),
+                                        startAngle = startAngle,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        topLeft = topLeft,
+                                        size = arcSize,
+                                        style = Stroke(
+                                            width = if (isSel) strokeW + 6.dp.toPx() else strokeW,
+                                            cap = StrokeCap.Butt
+                                        )
+                                    )
+                                    startAngle += rawSweep
+                                }
                             }
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = focused?.label ?: "Total Used",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = ToolboxEngine.formatBytesReadable(focused?.bytes ?: result.totalBytes),
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = focused?.color ?: MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (focused != null) {
-                                    String.format(Locale.US, "%.1f%%", focused.percent * 100f)
-                                } else {
-                                    "${result.totalFiles} files"
-                                },
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Legend Chips (Tap to highlight slice)
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        slices.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                pair.forEach { slice ->
-                                    val idx = slices.indexOf(slice)
-                                    val active = selectedSliceIdx == idx
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (active) slice.color.copy(alpha = 0.16f)
-                                                else MaterialTheme.colorScheme.surfaceContainerHigh
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (active) slice.color else Color.Transparent,
-                                                RoundedCornerShape(10.dp)
-                                            )
-                                            .clickable {
-                                                selectedSliceIdx = if (active) null else idx
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(9.dp)
-                                                .clip(CircleShape)
-                                                .background(slice.color)
-                                        )
-                                        Text(
-                                            text = slice.label,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = String.format(Locale.US, "%.0f%%", slice.percent * 100f),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = slice.color
-                                        )
-                                    }
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    // Ranked Folder Breakdown (Tap to drill down)
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        result.folders.take(15).forEachIndexed { idx, folder ->
-                            val barColor = PIE_PALETTE[idx % PIE_PALETTE.size]
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .clickable { onDrillDown(folder.path) }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = folder.name,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = ToolboxEngine.formatBytesReadable(folder.totalBytes),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = barColor
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(barColor.copy(alpha = 0.16f))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(folder.percentOfVolume.coerceIn(0.02f, 1f))
-                                            .height(5.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(barColor)
-                                    )
-                                }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "${folder.fileCount} files · ${folder.folderCount} subfolders · ${String.format(Locale.US, "%.1f%%", folder.percentOfVolume * 100f)} · Tap to open ›",
+                                    text = focused?.label ?: "Total Used",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = ToolboxEngine.formatBytesReadable(focused?.bytes ?: result.totalBytes),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = focused?.color ?: MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (focused != null) {
+                                        String.format(Locale.US, "%.1f%%", focused.percent * 100f)
+                                    } else {
+                                        "${result.folders.size} dir · ${result.looseFiles.size} file"
+                                    },
                                     fontSize = 9.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
+
+                        // Modern Canvas API stacked proportional bar for all subfolders inside
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Gray.copy(alpha = 0.14f))
+                        ) {
+                            var x = 0f
+                            val h = size.height
+                            slices.forEach { slice ->
+                                val w = (size.width * slice.percent * sweepFactor).coerceAtLeast(2f)
+                                drawRoundRect(
+                                    color = slice.color,
+                                    topLeft = Offset(x, 0f),
+                                    size = Size(w.coerceAtMost(size.width - x), h),
+                                    cornerRadius = CornerRadius(4f, 4f)
+                                )
+                                x += w
+                            }
+                        }
+                    }
+
+                    // Tabular Action Grid: Cut | Copy | Move | Paste | Delete
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        val hasSel = selectedFiles.isNotEmpty()
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            AnalyzerTableCell("Cut", Color(0xFF7C3AED), hasSel, Modifier.weight(1f)) {
+                                onCutSelected(selectedFiles)
+                                selectedPaths = emptySet()
+                            }
+                            AnalyzerTableDivider()
+                            AnalyzerTableCell("Copy", Color(0xFF2563EB), hasSel, Modifier.weight(1f)) {
+                                onCopySelected(selectedFiles)
+                                selectedPaths = emptySet()
+                            }
+                            AnalyzerTableDivider()
+                            AnalyzerTableCell("Move", Color(0xFF0891B2), hasSel, Modifier.weight(1f)) {
+                                onMoveSelected(selectedFiles)
+                                selectedPaths = emptySet()
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            AnalyzerTableCell(
+                                label = if (hasClipboard) "Paste (${clipboardSummary?.take(8) ?: "clip"})" else "Paste",
+                                color = Color(0xFF10B981),
+                                enabled = hasClipboard,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                onPasteHere()
+                            }
+                            AnalyzerTableDivider()
+                            AnalyzerTableCell(
+                                label = if (hasSel) "Delete (${selectedFiles.size})" else "Delete",
+                                color = Color(0xFFEF4444),
+                                enabled = hasSel,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                onDeleteSelected(selectedFiles)
+                                selectedPaths = emptySet()
+                            }
+                        }
+                    }
+
+                    // Subfolders section (with Canvas progress bars + checkboxes + drill-down)
+                    if (result.folders.isNotEmpty()) {
+                        Text(
+                            text = "Folders (${result.folders.size})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        result.folders.forEachIndexed { idx, folder ->
+                            val barColor = PIE_PALETTE[idx % PIE_PALETTE.size]
+                            val isChecked = folder.path in selectedPaths
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (isChecked) barColor.copy(alpha = 0.14f)
+                                        else MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isChecked) barColor else Color.Transparent,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AnalyzerCheckBox(isChecked, barColor) { toggleSelect(folder.path) }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onDrillDown(folder.path) },
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "📁 ${folder.name}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = ToolboxEngine.formatBytesReadable(folder.totalBytes),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = barColor
+                                        )
+                                    }
+                                    Canvas(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                    ) {
+                                        drawRoundRect(
+                                            color = barColor.copy(alpha = 0.18f),
+                                            size = size,
+                                            cornerRadius = CornerRadius(4f, 4f)
+                                        )
+                                        drawRoundRect(
+                                            color = barColor,
+                                            size = Size(
+                                                (size.width * folder.percentOfVolume.coerceIn(0.02f, 1f)),
+                                                size.height
+                                            ),
+                                            cornerRadius = CornerRadius(4f, 4f)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${folder.fileCount} files · ${folder.folderCount} sub · ${String.format(Locale.US, "%.1f%%", folder.percentOfVolume * 100f)}",
+                                        fontSize = 9.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "›",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = barColor,
+                                    modifier = Modifier
+                                        .clickable { onDrillDown(folder.path) }
+                                        .padding(horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Individual Files Inside This Folder (Fixes missing files bug!)
+                    if (result.looseFiles.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "Files in this folder (${result.looseFiles.size})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        result.looseFiles.forEach { fileItem ->
+                            val isChecked = fileItem.path in selectedPaths
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isChecked) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                        else MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                    .clickable { onOpenFile(File(fileItem.path)) }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AnalyzerCheckBox(isChecked, MaterialTheme.colorScheme.primary) {
+                                    toggleSelect(fileItem.path)
+                                }
+                                Text("📄", fontSize = 13.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = fileItem.name,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = ToolboxEngine.formatBytesReadable(fileItem.sizeBytes),
+                                        fontSize = 9.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (result.folders.isEmpty() && result.looseFiles.isEmpty()) {
+                        Text(
+                            text = "This folder is empty.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
                     }
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            OutlinedButton(enabled = !loading, onClick = onRescan) {
+                Text("Rescan")
+            }
+        },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
                 Text("Close")
             }
         }
+    )
+}
+
+@Composable
+private fun AnalyzerCheckBox(
+    checked: Boolean,
+    tint: Color,
+    onToggle: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(20.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (checked) tint else Color.Transparent)
+            .border(
+                1.5.dp,
+                if (checked) tint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                RoundedCornerShape(6.dp)
+            )
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center
+    ) {
+        if (checked) {
+            Text("✓", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun AnalyzerTableCell(
+    label: String,
+    color: Color,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AnalyzerTableDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(32.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant)
     )
 }

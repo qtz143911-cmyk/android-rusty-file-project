@@ -228,8 +228,8 @@ fun FullSettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                FolderGlyph(tint = activeAccent, size = folderIconSizeDp.coerceIn(32f, 48f).dp)
+            Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                FolderGlyph(tint = activeAccent, size = (folderIconSizeDp * 0.50f).coerceIn(32f, 50f).dp)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -238,10 +238,10 @@ fun FullSettingsScreen(
                     fontSize = 15.sp
                 )
                 Slider(
-                    value = folderIconSizeDp,
-                    onValueChange = onChangeFolderSize,
-                    valueRange = 32f..72f,
-                    steps = 7,
+                    value = folderIconSizeDp.coerceIn(72f, 100f),
+                    onValueChange = { onChangeFolderSize(it.coerceIn(72f, 100f)) },
+                    valueRange = 72f..100f,
+                    steps = 27,
                     colors = SliderDefaults.colors(
                         thumbColor = activeAccent,
                         activeTrackColor = activeAccent

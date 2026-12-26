@@ -580,22 +580,31 @@ pub struct FolderUsageStat {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct LooseFileStat {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub modified_ms: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct DirectoryAnalysisResult {
     pub path: String,
     pub folders: Vec<FolderUsageStat>,
+    pub loose_files: Vec<LooseFileStat>,
     pub loose_files_count: u64,
     pub loose_files_bytes: u64,
     pub total_files: u64,
     pub total_bytes: u64,
 }
 
-fn measure_folder_rust(root: &Path, max_depth: u32) -> (u64, u64, u64) {
+fn measure_folder_rust(root: &Path, max_depth: i32) -> (u64, u64, u64) {
     let mut files = 0u64;
     let mut folders = 0u64;
     let mut bytes = 0u64;
     let mut visited = HashSet::new();
     let mut queue = VecDeque::new();
-    queue.push_back((root.to_path_buf(), 0u32));
+    queue.push_back((root.to_path_buf(), 0i32));
     const MAX_FILES: u64 = 30_000;
 
     while let Some((dir, depth)) = queue.pop_front() {
@@ -639,12 +648,13 @@ fn measure_folder_rust(root: &Path, max_depth: u32) -> (u64, u64, u64) {
 }
 
 #[uniffi::export]
-pub fn analyze_directory(dir_path: String, max_depth: u32) -> DirectoryAnalysisResult {
+pub fn analyze_directory(dir_path: String, max_depth: i32) -> DirectoryAnalysisResult {
     let root = Path::new(&dir_path);
     if !root.exists() || !root.is_dir() {
         return DirectoryAnalysisResult {
             path: dir_path,
             folders: Vec::new(),
+            loose_files: Vec::new(),
             loose_files_count: 0,
             loose_files_bytes: 0,
             total_files: 0,
@@ -656,6 +666,7 @@ pub fn analyze_directory(dir_path: String, max_depth: u32) -> DirectoryAnalysisR
         return DirectoryAnalysisResult {
             path: dir_path,
             folders: Vec::new(),
+            loose_files: Vec::new(),
             loose_files_count: 0,
             loose_files_bytes: 0,
             total_files: 0,
@@ -663,6 +674,7 @@ pub fn analyze_directory(dir_path: String, max_depth: u32) -> DirectoryAnalysisR
         };
     };
 
+    let mut loose_files = Vec::new();
     let mut loose_files_count = 0u64;
     let mut loose_files_bytes = 0u64;
     let mut total_files = 0u64;
@@ -678,12 +690,13 @@ pub fn analyze_directory(dir_path: String, max_depth: u32) -> DirectoryAnalysisR
         if meta.file_type().is_symlink() {
             continue;
         }
+        let name = entry.file_name().to_string_lossy().into_owned();
         if meta.is_dir() {
             let (fc, dc, tb) = measure_folder_rust(&p, depth_limit);
             total_files += fc;
             total_bytes += tb;
             folders.push(FolderUsageStat {
-                name: entry.file_name().to_string_lossy().into_owned(),
+                name,
                 path: p.to_string_lossy().into_owned(),
                 file_count: fc,
                 folder_count: dc,
@@ -696,6 +709,12 @@ pub fn analyze_directory(dir_path: String, max_depth: u32) -> DirectoryAnalysisR
             loose_files_bytes += len;
             total_files += 1;
             total_bytes += len;
+            loose_files.push(LooseFileStat {
+                name,
+                path: p.to_string_lossy().into_owned(),
+                size: len,
+                modified_ms: system_time_to_ms(meta.modified().ok()),
+            });
         }
     }
 
@@ -704,10 +723,12 @@ pub fn analyze_directory(dir_path: String, max_depth: u32) -> DirectoryAnalysisR
         f.percent = (f.total_bytes as f32 / denom).clamp(0.0, 1.0);
     }
     folders.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));
+    loose_files.sort_by(|a, b| b.size.cmp(&a.size));
 
     DirectoryAnalysisResult {
         path: dir_path,
         folders,
+        loose_files,
         loose_files_count,
         loose_files_bytes,
         total_files,
@@ -825,6 +846,8 @@ mod tests {
         assert_eq!(res.total_files, 3);
         assert_eq!(res.loose_files_count, 1);
         assert_eq!(res.loose_files_bytes, 100);
+        assert_eq!(res.loose_files.len(), 1);
+        assert_eq!(res.loose_files[0].name, "loose.txt");
         assert_eq!(res.folders.len(), 2);
         assert_eq!(res.folders[0].name, "Big");
         assert_eq!(res.folders[0].total_bytes, 300);
