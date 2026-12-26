@@ -225,6 +225,8 @@ fun FerryBottomDockButton(
 @Composable
 fun StorageAnalyzerPieDialog(
     volume: StorageVolumeInfo?,
+    volumes: List<StorageVolumeInfo> = emptyList(),
+    onSelectVolume: (StorageVolumeInfo) -> Unit = {},
     currentPath: String,
     result: DirectoryAnalysis?,
     loading: Boolean,
@@ -342,6 +344,81 @@ fun StorageAnalyzerPieDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Internal Storage / SD Card Switcher
+                val showVolumes = if (volumes.isNotEmpty()) volumes else listOfNotNull(volume)
+                if (showVolumes.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        showVolumes.forEach { vol ->
+                            val isSelected = volume?.rootPath == vol.rootPath
+                            val isSd = vol.kind.name.contains("SD", ignoreCase = true) ||
+                                vol.label.contains("SD", ignoreCase = true)
+                            val title = if (isSd) "SD Card" else "Internal Storage"
+                            val usedText = ToolboxEngine.formatBytesReadable(vol.usedBytes)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (isSelected) Color(0xFF4F46E5) else Color.Transparent
+                                    )
+                                    .clickable(enabled = !isSelected) { onSelectVolume(vol) }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = if (isSd) "SD • $title" else title,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$usedText used",
+                                        fontSize = 9.sp,
+                                        color = if (isSelected) Color.White.copy(alpha = 0.85f)
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        if (showVolumes.size == 1) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "SD Card",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "Not inserted",
+                                        fontSize = 9.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (loading) {
                     Spacer(Modifier.height(24.dp))
                     CircularProgressIndicator(strokeWidth = 3.dp)

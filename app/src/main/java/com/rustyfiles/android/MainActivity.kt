@@ -1504,6 +1504,11 @@ private fun RustyFilesScreen(
     if (shareTargets.isNotEmpty()) {
         ShareItemsDialog(
             targets = shareTargets,
+            onSendWithFerry = { file ->
+                shareTargets = emptyList()
+                ferrySendTarget = file
+                showFerryDialog = true
+            },
             onDismiss = { shareTargets = emptyList() }
         )
     }
@@ -1930,6 +1935,11 @@ private fun RustyFilesScreen(
         }
         StorageAnalyzerPieDialog(
             volume = currentVol,
+            volumes = availVolumes,
+            onSelectVolume = { nextVol ->
+                analyzerVolume = nextVol
+                loadAnalyzerPath(nextVol.rootPath)
+            },
             currentPath = analyzerPath,
             result = analyzerDirResult,
             loading = analyzerLoading,

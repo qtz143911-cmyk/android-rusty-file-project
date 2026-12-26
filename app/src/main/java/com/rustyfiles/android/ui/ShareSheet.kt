@@ -58,6 +58,7 @@ private data class ShareEntryNode(
 @Composable
 fun ShareItemsDialog(
     targets: List<File>,
+    onSendWithFerry: ((File) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -312,6 +313,87 @@ fun ShareItemsDialog(
                                 }
                             }
                         }
+                    }
+                }
+
+                // Ferry • Local Wi-Fi Sharing (direct for single file, auto-ZIP for multiple/folders)
+                if (onSendWithFerry != null) {
+                    var ferryPreparing by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
+                                )
+                            )
+                            .clickable(enabled = busyPlatform == null && !ferryPreparing) {
+                                if (effectiveTargets.isEmpty()) {
+                                    Toast.makeText(context, "Select at least one folder or file", Toast.LENGTH_SHORT).show()
+                                    return@clickable
+                                }
+                                if (effectiveTargets.size == 1 && effectiveTargets.first().isFile && !shareAsZip) {
+                                    onSendWithFerry(effectiveTargets.first())
+                                } else {
+                                    ferryPreparing = true
+                                    scope.launch {
+                                        val zipFile = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                ShareManager.createShareZip(
+                                                    cacheDir = context.cacheDir,
+                                                    targets = effectiveTargets,
+                                                    zipNameHint = ShareManager.buildZipName(effectiveTargets)
+                                                )
+                                            }.getOrNull()
+                                        }
+                                        ferryPreparing = false
+                                        if (zipFile != null) {
+                                            onSendWithFerry(zipFile)
+                                        } else {
+                                            Toast.makeText(context, "Could not prepare ZIP for Ferry", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (ferryPreparing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text("((•))", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ferry • Local Wi-Fi Sharing",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (ferryPreparing) "Packing ZIP for Ferry..."
+                                else if (effectiveTargets.size == 1 && effectiveTargets.first().isFile && !shareAsZip)
+                                    "Send direct over Wi-Fi / LAN with SHA-256"
+                                else "Send as ZIP over Wi-Fi / LAN with SHA-256",
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.88f)
+                            )
+                        }
+                        Text("→", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 }
 

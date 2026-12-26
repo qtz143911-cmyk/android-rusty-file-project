@@ -25,14 +25,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +60,8 @@ import java.util.Locale
 @Composable
 private fun FerryCanvasRadarHeader(
     active: Boolean,
-    deviceCount: Int
+    deviceCount: Int,
+    localIp: String?
 ) {
     val inf = rememberInfiniteTransition(label = "ferry_radar_hdr")
     val ring1 by inf.animateFloat(
@@ -128,9 +135,17 @@ private fun FerryCanvasRadarHeader(
             Text(
                 text = if (active) "$deviceCount nearby device${if (deviceCount == 1) "" else "s"} on Wi-Fi / LAN"
                 else "Enable Ferry to discover local devices",
-                color = Color.White.copy(alpha = 0.85f),
+                color = Color.White.copy(alpha = 0.88f),
                 fontSize = 11.5.sp
             )
+            if (!localIp.isNullOrBlank()) {
+                Text(
+                    text = "Your IP: $localIp • UDP 47891",
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     }
 }
@@ -147,6 +162,18 @@ fun FerrySettingsDialogContent(
     val transfer by FerryManager.transfer.collectAsState()
     val pairingCode by FerryManager.activePairingCode.collectAsState()
     val notice by FerryManager.lastNotice.collectAsState()
+    val localIp by FerryManager.localIp.collectAsState()
+    val isRefreshing by FerryManager.isRefreshing.collectAsState()
+
+    var manualIp by remember { mutableStateOf("") }
+    var showManualIp by remember { mutableStateOf(false) }
+
+    // Auto-trigger an immediate subnet probe burst whenever the dialog opens with Ferry enabled
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            FerryManager.refreshDiscovery()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -154,7 +181,11 @@ fun FerrySettingsDialogContent(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        FerryCanvasRadarHeader(active = enabled, deviceCount = devices.size)
+        FerryCanvasRadarHeader(
+            active = enabled,
+            deviceCount = devices.size,
+            localIp = localIp
+        )
 
         if (sendTarget != null) {
             Text(
@@ -232,6 +263,14 @@ fun FerrySettingsDialogContent(
             }
         }
 
+        if (enabled && visibility == FerryVisibility.NO_ONE) {
+            Text(
+                text = "Visibility is set to 'No one' — other devices cannot see you. Switch to 'Everyone' or 'Paired'.",
+                fontSize = 11.sp,
+                color = RustAmber
+            )
+        }
+
         if (pairingCode != null) {
             Row(
                 modifier = Modifier
@@ -285,27 +324,98 @@ fun FerrySettingsDialogContent(
         if (!notice.isNullOrBlank()) {
             Text(
                 text = notice!!,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 color = SkyAccent,
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
-        Text(
-            "Nearby devices (${devices.size})",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        // Header with Refresh + Connect by IP actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Nearby devices (${devices.size})",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (enabled) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .clickable(enabled = !isRefreshing) { FerryManager.refreshDiscovery() }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.8.dp)
+                    } else {
+                        Text("↻", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = RustAmber)
+                    }
+                    Text(
+                        text = if (isRefreshing) "Scanning" else "Refresh",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .clickable { showManualIp = !showManualIp }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (showManualIp) "Hide IP" else "+ IP",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SkyAccent
+                    )
+                }
+            }
+        }
+
+        if (enabled && showManualIp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = manualIp,
+                    onValueChange = { manualIp = it },
+                    placeholder = { Text("192.168.1.x", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { FerryManager.connectByIp(manualIp) },
+                    enabled = manualIp.isNotBlank() && !isRefreshing,
+                    colors = ButtonDefaults.buttonColors(containerColor = RustOrange)
+                ) {
+                    Text("Connect", fontSize = 11.sp)
+                }
+            }
+        }
 
         if (!enabled) {
             Text(
-                "Turn on Ferry to discover other RustyFiles devices on the same Wi-Fi network.",
+                "Turn on Ferry to discover other AS File Explorer devices on the same Wi-Fi network.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else if (devices.isEmpty()) {
             Text(
-                "Searching local Wi-Fi (UDP 47891)… Open Ferry on another device to connect.",
+                "Searching local Wi-Fi (UDP 47891)… Open Ferry on the other device, tap Refresh, or use '+ IP' if your router blocks broadcasts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
