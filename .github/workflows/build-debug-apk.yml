@@ -33,24 +33,37 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0"
 
-      - name: Check & Build Rust native library (cargo-ndk) if crate exists
+      - name: Build Rust native engine (librf_android_ffi.so) & UniFFI bindings
         run: |
           if [ -f "rust/rf-android-ffi/Cargo.toml" ]; then
-            echo "Found rust/rf-android-ffi/Cargo.toml — installing cargo-ndk and building arm64-v8a .so"
+            echo "Running Rust unit tests for rf-android-ffi..."
+            cargo test --manifest-path rust/rf-android-ffi/Cargo.toml
+
             SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
             SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
             if [ -n "$SDKMANAGER" ]; then
               "$SDKMANAGER" "ndk;27.2.12479018"
               export ANDROID_NDK_HOME="$SDK_ROOT/ndk/27.2.12479018"
             fi
+
+            echo "Building librf_android_ffi.so (arm64-v8a, 16KB page aligned)..."
             rustup target add aarch64-linux-android
             cargo install cargo-ndk --locked || cargo install cargo-ndk
             mkdir -p app/src/main/jniLibs/arm64-v8a
-            cargo ndk -t arm64-v8a -o app/src/main/jniLibs build --release --manifest-path rust/rf-android-ffi/Cargo.toml
-          elif [ -f "app/src/main/jniLibs/arm64-v8a/librf_android_ffi.so" ]; then
-            echo "Using prebuilt app/src/main/jniLibs/arm64-v8a/librf_android_ffi.so"
+            RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
+              cargo ndk -t arm64-v8a -o app/src/main/jniLibs build --release --manifest-path rust/rf-android-ffi/Cargo.toml
+
+            ls -lh app/src/main/jniLibs/arm64-v8a/librf_android_ffi.so
+
+            echo "Regenerating matching UniFFI Kotlin bindings from compiled .so..."
+            cargo run --manifest-path rust/rf-android-ffi/Cargo.toml --features cli --bin uniffi-bindgen -- \
+              generate \
+              --library app/src/main/jniLibs/arm64-v8a/librf_android_ffi.so \
+              --language kotlin \
+              --out-dir app/src/main/java
           else
-            echo "::notice::No rust/rf-android-ffi crate or prebuilt librf_android_ffi.so found; APK will use Kotlin/JVM engine for file ops while FFmpeg native libs remain bundled."
+            echo "::error::rust/rf-android-ffi/Cargo.toml is missing!"
+            exit 1
           fi
 
       - name: Decode release keystore from GitHub Secrets (if configured)
@@ -93,10 +106,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --console=plain
 
-      - name: Verify native libraries inside APK (arm64-v8a)
+      - name: Verify librf_android_ffi.so inside APKs (arm64-v8a)
         run: |
           echo "=== Packaged lib/arm64-v8a/*.so inside app-debug.apk ==="
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/" || echo "No lib/arm64-v8a/*.so entries found"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/librf_android_ffi.so"
+          echo "=== Verified librf_android_ffi.so in app-release.apk ==="
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep -q "lib/arm64-v8a/librf_android_ffi.so"
+          echo "SUCCESS: Native Rust engine (librf_android_ffi.so) is bundled in both APKs!"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

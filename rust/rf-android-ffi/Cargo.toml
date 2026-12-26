@@ -1,0 +1,28 @@
+[package]
+name = "rf-android-ffi"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust engine (UniFFI) for AS FILE EXPLORER Android"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "rf_android_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+default = []
+cli = ["uniffi/cli"]
+
+[dependencies]
+uniffi = "0.32"
+thiserror = "2"
+zip = { version = "2", default-features = false, features = ["deflate", "time"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
