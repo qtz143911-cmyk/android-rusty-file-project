@@ -5,7 +5,7 @@ plugins {
 android {
     namespace = "com.cipherbeam"
     compileSdk = 37
-    ndkVersion = "27.2.12479018"
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         minSdk = 24
