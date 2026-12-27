@@ -203,6 +203,18 @@ object CipherBeamManager {
     private val _p2pStatus = MutableStateFlow("Wi-Fi Direct standby")
     val p2pStatus: StateFlow<String> = _p2pStatus.asStateFlow()
 
+    private val _thisDeviceName = MutableStateFlow(deviceName)
+    val thisDeviceName: StateFlow<String> = _thisDeviceName.asStateFlow()
+
+    private val _thisDeviceAddress = MutableStateFlow("")
+    val thisDeviceAddress: StateFlow<String> = _thisDeviceAddress.asStateFlow()
+
+    private val _connectedDevices = MutableStateFlow<List<String>>(emptyList())
+    val connectedDevices: StateFlow<List<String>> = _connectedDevices.asStateFlow()
+
+    private val _groupNetworkName = MutableStateFlow<String?>(null)
+    val groupNetworkName: StateFlow<String?> = _groupNetworkName.asStateFlow()
+
     private val _localP2pIp = MutableStateFlow("192.168.49.1")
     val localP2pIp: StateFlow<String> = _localP2pIp.asStateFlow()
 
@@ -211,11 +223,18 @@ object CipherBeamManager {
 
     val activeCryptoLabel: String get() = NativeBridge.engineLabel()
 
-    val requiredP2pPermission: String
-        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.NEARBY_WIFI_DEVICES
+    val requiredP2pPermissions: Array<String>
+        get() = wifiDirect?.requiredPermissions() ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.NEARBY_WIFI_DEVICES,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
         } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
         }
 
     fun init(context: Context) {
@@ -249,6 +268,10 @@ object CipherBeamManager {
         scope.launch { mgr.isGroupOwner.collect { _isGroupOwner.value = it } }
         scope.launch { mgr.connectedHostIp.collect { _connectedHostIp.value = it } }
         scope.launch { mgr.statusText.collect { _p2pStatus.value = it } }
+        scope.launch { mgr.thisDeviceName.collect { _thisDeviceName.value = it; deviceName = it } }
+        scope.launch { mgr.thisDeviceAddress.collect { _thisDeviceAddress.value = it } }
+        scope.launch { mgr.connectedDevices.collect { _connectedDevices.value = it } }
+        scope.launch { mgr.groupNetworkName.collect { _groupNetworkName.value = it } }
 
         mgr.start()
         if (savedEnabled) {
@@ -259,7 +282,10 @@ object CipherBeamManager {
     private fun mgrIpFallback(goIp: String): String =
         wifiDirect?.getP2pLocalIpv4() ?: goIp
 
-    fun hasP2pPermission(): Boolean = wifiDirect?.hasRequiredPermission() ?: false
+    fun hasP2pPermission(): Boolean = wifiDirect?.hasRequiredPermissions() ?: false
+    fun isLocationServiceEnabled(): Boolean = wifiDirect?.isLocationServiceEnabled() ?: true
+    fun isWifiRadioEnabled(): Boolean = wifiDirect?.isWifiRadioEnabled() ?: true
+    fun refreshP2pState() { wifiDirect?.refreshDeviceState() }
 
     fun setEnabled(context: Context, on: Boolean) {
         init(context)
@@ -293,6 +319,19 @@ object CipherBeamManager {
         wifiDirect?.connectToDevice(device.deviceAddress, device.deviceName.ifBlank { device.deviceAddress })
     }
 
+    fun connectByQrText(raw: String): Boolean {
+        val payload = QrPairingCodec.decodeP2p(raw) ?: run {
+            _lastNotice.value = "Invalid CipherBeam Wi-Fi Direct QR code."
+            return false
+        }
+        val ctx = appContext ?: return false
+        if (!_enabled.value) setEnabled(ctx, true)
+        startServer()
+        wifiDirect?.connectByQrPayload(payload)
+        _lastNotice.value = "Pairing Wi-Fi Direct with ${payload.deviceName}…"
+        return true
+    }
+
     fun disconnectP2p() {
         wifiDirect?.disconnectGroup()
     }
@@ -324,8 +363,12 @@ object CipherBeamManager {
         if (!_transfer.value.isActive) _transfer.value = CipherBeamTransferState()
     }
 
-    fun getPairingUri(): String =
-        QrPairingCodec.encode(deviceName, _connectedHostIp.value ?: _localP2pIp.value, TransferProtocol.DEFAULT_PORT)
+    fun getPairingUri(): String = QrPairingCodec.encodeP2p(
+        deviceName = _thisDeviceName.value,
+        macAddress = _thisDeviceAddress.value,
+        hostIp = _connectedHostIp.value ?: "",
+        port = TransferProtocol.DEFAULT_PORT
+    )
 
     fun sendFile(file: File, targetHost: String? = null) {
         val host = targetHost?.trim()?.takeIf { it.isNotBlank() } ?: _connectedHostIp.value

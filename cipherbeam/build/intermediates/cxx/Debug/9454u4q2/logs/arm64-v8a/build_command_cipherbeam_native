@@ -1,0 +1,5 @@
+#!/bin/sh
+'/opt/android-sdk/cmake/3.22.1/bin/ninja' \
+  '-C' \
+  '/home/antigravity/android-rusty-file-project/cipherbeam/.cxx/Debug/9454u4q2/arm64-v8a' \
+  'cipherbeam_native'

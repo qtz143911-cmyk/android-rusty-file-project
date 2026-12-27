@@ -1,12 +1,15 @@
 package com.rustyfiles.android.ui
 
 import android.Manifest
-import android.os.Build
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.cipherbeam.CipherBeamManager
 import com.cipherbeam.CipherBeamTransferStatus
 import com.cipherbeam.QrPairingCodec
@@ -62,26 +67,92 @@ fun CipherBeamDialogContent(
     val isGroupFormed by CipherBeamManager.isGroupFormed.collectAsState()
     val isGroupOwner by CipherBeamManager.isGroupOwner.collectAsState()
     val connectedHostIp by CipherBeamManager.connectedHostIp.collectAsState()
+    val connectedDevices by CipherBeamManager.connectedDevices.collectAsState()
+    val groupNetworkName by CipherBeamManager.groupNetworkName.collectAsState()
+    val thisDeviceName by CipherBeamManager.thisDeviceName.collectAsState()
+    val thisDeviceAddress by CipherBeamManager.thisDeviceAddress.collectAsState()
     val p2pStatus by CipherBeamManager.p2pStatus.collectAsState()
     val notice by CipherBeamManager.lastNotice.collectAsState()
 
-    var showQr by remember { mutableStateOf(false) }
+    var showMyQr by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<String?>(null) }
 
-    val requiredPerm = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.NEARBY_WIFI_DEVICES
+    val p2pPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val locGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            CipherBeamManager.hasP2pPermission()
+        if (locGranted) {
+            CipherBeamManager.refreshP2pState()
+            when (pendingAction) {
+                "host" -> CipherBeamManager.hostP2pGroup()
+                "scan" -> CipherBeamManager.scanP2p()
+            }
         } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
+            Toast.makeText(
+                context,
+                "Location & Wi-Fi Direct permissions are required.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        pendingAction = null
+    }
+
+    val cameraScanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap == null) return@rememberLauncherForActivityResult
+        val decoded = QrPairingCodec.decodeQrFromBitmap(bitmap)
+        if (decoded != null) {
+            if (!CipherBeamManager.hasP2pPermission()) {
+                p2pPermLauncher.launch(CipherBeamManager.requiredP2pPermissions)
+            } else {
+                CipherBeamManager.connectByQrText(decoded)
+            }
+        } else {
+            Toast.makeText(context, "No CipherBeam QR code found in photo.", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val permLauncher = rememberLauncherForActivityResult(
+    val cameraPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            CipherBeamManager.scanP2p()
+            cameraScanLauncher.launch(null)
+        } else {
+            Toast.makeText(context, "Camera permission is needed to scan QR codes.", Toast.LENGTH_SHORT).show()
         }
     }
+
+    val galleryQrLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val bmp = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it)
+            }
+            val decoded = bmp?.let { QrPairingCodec.decodeQrFromBitmap(it) }
+            if (decoded != null) {
+                if (!CipherBeamManager.hasP2pPermission()) {
+                    p2pPermLauncher.launch(CipherBeamManager.requiredP2pPermissions)
+                } else {
+                    CipherBeamManager.connectByQrText(decoded)
+                }
+            } else {
+                Toast.makeText(context, "Could not read a QR code from that image.", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to open selected QR image.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        CipherBeamManager.refreshP2pState()
+    }
+
+    val locationOn = CipherBeamManager.isLocationServiceEnabled()
+    val hasPerms = CipherBeamManager.hasP2pPermission()
 
     Column(
         modifier = Modifier
@@ -112,10 +183,137 @@ fun CipherBeamDialogContent(
                     fontSize = 11.sp
                 )
                 Text(
-                    text = "4x Turbo Lanes · Resume-from-Offset · Zero Router Needed",
+                    text = "Requires only Wi-Fi Direct + Location · 4× Turbo Lanes",
                     color = Color(0xFF94A3B8),
                     fontSize = 10.sp
                 )
+            }
+        }
+
+        // Permission / Location status warning banner
+        if (!hasPerms) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF3B240C),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Grant Location & Wi-Fi Direct permissions.",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            pendingAction = "scan"
+                            p2pPermLauncher.launch(CipherBeamManager.requiredP2pPermissions)
+                        }
+                    ) { Text("Allow", fontSize = 11.sp) }
+                }
+            }
+        } else if (!locationOn) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF3B240C),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Location (GPS) is OFF. Turn ON for Wi-Fi Direct.",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                            } catch (_: Exception) {
+                            }
+                        }
+                    ) { Text("Enable", fontSize = 11.sp) }
+                }
+            }
+        }
+
+        // Current Wi-Fi Direct device & connected group status card
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "This Device (Wi-Fi Direct)",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = when {
+                            isGroupFormed && isGroupOwner -> "HOSTING"
+                            isGroupFormed -> "CONNECTED"
+                            else -> "STANDBY"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = if (isGroupFormed) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = thisDeviceName,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp
+                )
+                if (thisDeviceAddress.isNotBlank() && thisDeviceAddress != "02:00:00:00:00:00") {
+                    Text(
+                        text = "P2P Address: $thisDeviceAddress",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!groupNetworkName.isNullOrBlank()) {
+                    Text(
+                        text = "Group: $groupNetworkName",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (connectedDevices.isNotEmpty()) {
+                    Text(
+                        text = "Connected: ${connectedDevices.joinToString(", ")}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF22C55E)
+                    )
+                } else {
+                    Text(
+                        text = "No device currently connected via Wi-Fi Direct.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -129,19 +327,26 @@ fun CipherBeamDialogContent(
             )
         }
 
-        // Toggle
+        // Master Enable Toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Enable CipherBeam P2P", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Enable Wi-Fi Direct", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(p2pStatus, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(
                 checked = enabled,
-                onCheckedChange = { CipherBeamManager.setEnabled(context, it) }
+                onCheckedChange = { turnOn ->
+                    if (turnOn && !CipherBeamManager.hasP2pPermission()) {
+                        pendingAction = "scan"
+                        p2pPermLauncher.launch(CipherBeamManager.requiredP2pPermissions)
+                    } else {
+                        CipherBeamManager.setEnabled(context, turnOn)
+                    }
+                }
             )
         }
 
@@ -185,7 +390,7 @@ fun CipherBeamDialogContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = String.format(Locale.US, "AVG: %.2f MB/s", avgMb),
+                            text = String.format(Locale.US, "AVERAGE: %.2f MB/s", avgMb),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -217,7 +422,7 @@ fun CipherBeamDialogContent(
             }
         }
 
-        // Wi-Fi Direct Controls
+        // Wi-Fi Direct Actions (Connect / Host / Scan / Disconnect)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -227,80 +432,103 @@ fun CipherBeamDialogContent(
                     Button(
                         onClick = { CipherBeamManager.sendFile(sendTarget, connectedHostIp) },
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Send Now", maxLines = 1)
-                    }
+                    ) { Text("Send File", maxLines = 1) }
                 }
                 OutlinedButton(
                     onClick = { CipherBeamManager.disconnectP2p() },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Disconnect P2P", maxLines = 1)
-                }
+                ) { Text("Disconnect", maxLines = 1) }
             } else {
                 FilledTonalButton(
                     onClick = {
                         if (CipherBeamManager.hasP2pPermission()) {
                             CipherBeamManager.hostP2pGroup()
                         } else {
-                            permLauncher.launch(requiredPerm)
+                            pendingAction = "host"
+                            p2pPermLauncher.launch(CipherBeamManager.requiredP2pPermissions)
                         }
                     },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Host P2P", maxLines = 1)
-                }
+                ) { Text("Host P2P", maxLines = 1) }
                 Button(
                     onClick = {
                         if (CipherBeamManager.hasP2pPermission()) {
                             CipherBeamManager.scanP2p()
                         } else {
-                            permLauncher.launch(requiredPerm)
+                            pendingAction = "scan"
+                            p2pPermLauncher.launch(CipherBeamManager.requiredP2pPermissions)
                         }
                     },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Scan P2P", maxLines = 1)
-                }
+                ) { Text("Scan P2P", maxLines = 1) }
             }
         }
 
-        // Utility row: QR Pairing + Loopback Speed Test
+        // QR Code Pairing Actions (My QR, Scan QR Camera, QR Image)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
-                onClick = { showQr = !showQr },
+                onClick = { showMyQr = !showMyQr },
                 modifier = Modifier.weight(1f)
-            ) {
-                Text(if (showQr) "Hide QR" else "Show QR", maxLines = 1)
-            }
+            ) { Text(if (showMyQr) "Hide QR" else "My QR", maxLines = 1, fontSize = 12.sp) }
+            Button(
+                onClick = {
+                    val camGranted = ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.CAMERA
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (camGranted) {
+                        cameraScanLauncher.launch(null)
+                    } else {
+                        cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Scan QR", maxLines = 1, fontSize = 12.sp) }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { galleryQrLauncher.launch("image/*") },
+                modifier = Modifier.weight(1f)
+            ) { Text("QR from Gallery", maxLines = 1, fontSize = 11.sp) }
             OutlinedButton(
                 onClick = { CipherBeamManager.testDirectLoopback(32) },
                 enabled = !transfer.isActive,
                 modifier = Modifier.weight(1f)
-            ) {
-                Text("Speed Test", maxLines = 1)
-            }
+            ) { Text("Speed Test", maxLines = 1, fontSize = 11.sp) }
         }
 
-        if (showQr) {
-            val qrBmp = remember(isGroupFormed, connectedHostIp) {
-                QrPairingCodec.generateQrBitmap(CipherBeamManager.getPairingUri(), 360)
+        if (showMyQr) {
+            val qrBmp = remember(thisDeviceName, thisDeviceAddress, connectedHostIp) {
+                QrPairingCodec.generateQrBitmap(CipherBeamManager.getPairingUri(), 400)
             }
             if (qrBmp != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Image(
-                        bitmap = qrBmp.asImageBitmap(),
-                        contentDescription = "CipherBeam Wi-Fi Direct QR",
-                        modifier = Modifier
-                            .size(180.dp)
-                            .padding(8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White
+                    ) {
+                        Image(
+                            bitmap = qrBmp.asImageBitmap(),
+                            contentDescription = "Wi-Fi Direct Pairing QR",
+                            modifier = Modifier
+                                .size(190.dp)
+                                .padding(8.dp)
+                        )
+                    }
+                    Text(
+                        text = "Scan this QR from another device to pair via Wi-Fi Direct",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -314,7 +542,7 @@ fun CipherBeamDialogContent(
             )
         }
 
-        // Wi-Fi Direct Peer List
+        // Nearby Wi-Fi Direct Devices to Connect
         if (!isGroupFormed && p2pPeers.isNotEmpty()) {
             Text(
                 text = "Nearby Wi-Fi Direct Devices",

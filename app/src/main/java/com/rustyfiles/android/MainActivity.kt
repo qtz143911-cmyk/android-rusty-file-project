@@ -250,6 +250,22 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick++
+        handleQrDeepLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleQrDeepLink(intent)
+    }
+
+    private fun handleQrDeepLink(incoming: Intent?) {
+        val data = incoming?.dataString ?: return
+        if (data.startsWith("cipherbeam://")) {
+            CipherBeamManager.init(this)
+            CipherBeamManager.connectByQrText(data)
+            incoming.data = null
+        }
     }
 }
 

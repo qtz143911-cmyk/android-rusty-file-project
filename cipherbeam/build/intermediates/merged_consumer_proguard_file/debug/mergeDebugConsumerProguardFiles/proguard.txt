@@ -1,0 +1,2 @@
+-keep class com.cipherbeam.NativeBridge { *; }
+-keep class com.cipherbeam.TransferForegroundService { *; }
