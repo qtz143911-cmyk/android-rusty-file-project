@@ -2,11 +2,13 @@ package com.cipherbeam
 
 import android.Manifest
 import android.content.Context
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pDevice
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -16,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +54,16 @@ data class CipherBeamFileMeta(
     val mimeType: String = "application/octet-stream"
 )
 
+data class CipherBeamOutgoingItem(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val sizeBytes: Long,
+    val mimeType: String = "application/octet-stream",
+    val file: File? = null,
+    val uri: Uri? = null,
+    val syntheticBytes: Long? = null
+)
+
 data class CipherBeamPeer(
     val id: String,
     val name: String,
@@ -79,6 +92,8 @@ data class CipherBeamTransferState(
     val sessionId: String = "",
     val status: CipherBeamTransferStatus = CipherBeamTransferStatus.IDLE,
     val fileName: String = "",
+    val fileIndex: Int = 1,
+    val totalFiles: Int = 1,
     val peerName: String = "",
     val isSending: Boolean = true,
     val bytesTransferred: Long = 0L,
@@ -102,55 +117,75 @@ data class CipherBeamTransferState(
         get() = if (totalBytes > 0L) (bytesTransferred.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
+private class FileReceiveSlot(expectedLanes: Int) {
+    @Volatile var channel: FileChannel? = null
+    @Volatile var checkpoint: ResumeCheckpoint? = null
+    val checkpointCounter = AtomicLong(0L)
+    val readySignal = CompletableDeferred<Boolean>()
+    val laneFinished = ConcurrentHashMap<Int, CompletableDeferred<Boolean>>().apply {
+        for (i in 0 until expectedLanes) put(i, CompletableDeferred())
+    }
+
+    fun prepare(ch: FileChannel?, cp: ResumeCheckpoint?) {
+        channel = ch
+        checkpoint = cp
+        readySignal.complete(true)
+    }
+
+    fun recordChunkSaved(offset: Long, len: Int) {
+        val cp = checkpoint ?: return
+        cp.markChunkCompleted(offset, len)
+        if (checkpointCounter.incrementAndGet() % 16L == 0L) cp.save()
+    }
+
+    fun completeLane(laneIdx: Int) {
+        laneFinished[laneIdx]?.complete(true)
+    }
+
+    fun fail(error: Throwable) {
+        readySignal.completeExceptionally(error)
+        laneFinished.values.forEach { it.completeExceptionally(error) }
+    }
+}
+
 private class ActiveReceiveSession(
     val sessionId: String,
     val laneAuthToken: String,
     val parentCipher: SessionCipher,
     val expectedLanes: Int,
-    val totalBytesTransferred: AtomicLong = AtomicLong(0L),
-    @Volatile var currentFileChannel: FileChannel? = null,
-    @Volatile var currentCheckpoint: ResumeCheckpoint? = null,
-    val checkpointCounter: AtomicLong = AtomicLong(0L),
-    @Volatile var fileReadySignal: CompletableDeferred<Boolean> = CompletableDeferred(),
-    val laneFinishedSignal: ConcurrentHashMap<Int, CompletableDeferred<Boolean>> = ConcurrentHashMap()
+    val totalBytesTransferred: AtomicLong = AtomicLong(0L)
 ) {
     private val laneSockets = ConcurrentHashMap<Int, Socket>()
+    private val fileSlots = ConcurrentHashMap<Int, FileReceiveSlot>()
 
-    fun registerLaneSocket(idx: Int, socket: Socket) { laneSockets[idx] = socket }
-    fun unregisterLaneSocket(idx: Int) { laneSockets.remove(idx) }
+    fun registerLaneSocket(key: Int, socket: Socket) { laneSockets[key] = socket }
+    fun unregisterLaneSocket(key: Int) { laneSockets.remove(key) }
 
-    fun prepareFile(channel: FileChannel?, checkpoint: ResumeCheckpoint?) {
-        currentFileChannel = channel
-        currentCheckpoint = checkpoint
-        checkpointCounter.set(0L)
-        laneFinishedSignal.clear()
-        for (i in 0 until expectedLanes) laneFinishedSignal[i] = CompletableDeferred()
-        fileReadySignal.complete(true)
+    fun slotFor(fileIndex: Int): FileReceiveSlot =
+        fileSlots.getOrPut(fileIndex) { FileReceiveSlot(expectedLanes) }
+
+    fun removeSlot(fileIndex: Int) {
+        fileSlots.remove(fileIndex)
     }
-
-    fun recordChunkSaved(offset: Long, len: Int) {
-        val cp = currentCheckpoint ?: return
-        cp.markChunkCompleted(offset, len)
-        if (checkpointCounter.incrementAndGet() % 16L == 0L) cp.save()
-    }
-
-    fun resetFileReady() { fileReadySignal = CompletableDeferred() }
-    fun completeLane(idx: Int) { laneFinishedSignal[idx]?.complete(true) }
 
     fun failAllLanes(error: Throwable) {
-        laneFinishedSignal.values.forEach { it.completeExceptionally(error) }
+        fileSlots.values.forEach { it.fail(error) }
         laneSockets.values.forEach { try { it.close() } catch (_: Exception) {} }
         laneSockets.clear()
     }
 }
 
+private data class StreamChunk(val buf: ByteArray, val length: Int)
+
 /**
- * Wi-Fi Direct ONLY CipherBeam v2.2 engine singleton for AS File Explorer.
+ * Wi-Fi Direct ONLY CipherBeam v2.3 engine singleton for AS File Explorer.
  *
- * - ZERO local Wi-Fi / router / mDNS / LAN broadcast dependency.
+ * - Zero local Wi-Fi / router / mDNS / LAN broadcast dependency.
  * - Direct device-to-device Wi-Fi P2P (WifiP2pManager, typically 192.168.49.1).
+ * - Android 10+ instant QR pairing using real P2P group SSID + passphrase.
+ * - Bidirectional PEER_ANNOUNCE so BOTH Host and Client can send & receive files.
  * - Native C++17 X25519 + ChaCha20-Poly1305 AEAD (16KB page-aligned libcipherbeam_native.so).
- * - 4x parallel TCP turbo lanes (1 MB chunks, 4 MB socket buffers, soTimeout=0 on control).
+ * - 4x parallel TCP turbo lanes with per-file slot isolation (multi-file batch safe).
  * - BitSet crash-safe resume-from-offset (.part + .cbmmeta).
  * - Monotonic System.nanoTime() true AVERAGE SPEED + 1.0s sliding-window PEAK SPEED.
  * - dataSync Foreground Service + WifiLock (LOW_LATENCY) + PARTIAL_WAKE_LOCK.
@@ -159,6 +194,7 @@ object CipherBeamManager {
     private const val TAG = "CipherBeamManager"
     private const val PREFS_NAME = "cipherbeam_module_prefs"
     private const val KEY_ENABLED = "p2p_enabled"
+    private const val KEY_AUTO_ACCEPT = "p2p_auto_accept"
     private const val CHUNK_SIZE = 1024 * 1024      // 1 MB chunks
     private const val SOCKET_BUFFER = 4 * 1024 * 1024 // 4 MB TCP buffers
     private const val PARALLEL_LANES = 4
@@ -168,6 +204,7 @@ object CipherBeamManager {
     private val cancelRequested = AtomicBoolean(false)
     private val activeDataSockets = ConcurrentHashMap<Int, Socket>()
     private val activeReceiveSessions = ConcurrentHashMap<String, ActiveReceiveSession>()
+    private val peerMap = ConcurrentHashMap<String, CipherBeamPeer>()
 
     @Volatile private var appContext: Context? = null
     @Volatile private var wifiDirect: WifiDirectManager? = null
@@ -182,6 +219,9 @@ object CipherBeamManager {
     private val _enabled = MutableStateFlow(false)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    private val _autoAccept = MutableStateFlow(false)
+    val autoAccept: StateFlow<Boolean> = _autoAccept.asStateFlow()
+
     private val _transfer = MutableStateFlow(CipherBeamTransferState())
     val transfer: StateFlow<CipherBeamTransferState> = _transfer.asStateFlow()
 
@@ -190,6 +230,12 @@ object CipherBeamManager {
 
     private val _p2pPeers = MutableStateFlow<List<WifiP2pDevice>>(emptyList())
     val p2pPeers: StateFlow<List<WifiP2pDevice>> = _p2pPeers.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _connectedPeers = MutableStateFlow<List<CipherBeamPeer>>(emptyList())
+    val connectedPeers: StateFlow<List<CipherBeamPeer>> = _connectedPeers.asStateFlow()
 
     private val _isGroupFormed = MutableStateFlow(false)
     val isGroupFormed: StateFlow<Boolean> = _isGroupFormed.asStateFlow()
@@ -214,6 +260,12 @@ object CipherBeamManager {
 
     private val _groupNetworkName = MutableStateFlow<String?>(null)
     val groupNetworkName: StateFlow<String?> = _groupNetworkName.asStateFlow()
+
+    private val _groupPassphrase = MutableStateFlow<String?>(null)
+    val groupPassphrase: StateFlow<String?> = _groupPassphrase.asStateFlow()
+
+    private val _groupFrequencyMhz = MutableStateFlow<Int?>(null)
+    val groupFrequencyMhz: StateFlow<Int?> = _groupFrequencyMhz.asStateFlow()
 
     private val _localP2pIp = MutableStateFlow("192.168.49.1")
     val localP2pIp: StateFlow<String> = _localP2pIp.asStateFlow()
@@ -244,26 +296,32 @@ object CipherBeamManager {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedEnabled = prefs.getBoolean(KEY_ENABLED, false)
         _enabled.value = savedEnabled
+        _autoAccept.value = prefs.getBoolean(KEY_AUTO_ACCEPT, false)
 
         val mgr = WifiDirectManager(
             context = ctx,
             onGroupConnected = { goIp, isGo ->
-                val p2pIp = mgrIpFallback(goIp)
+                val p2pIp = wifiDirect?.getP2pLocalIpv4() ?: goIp
                 _localP2pIp.value = p2pIp
                 startServer()
-                _lastNotice.value = if (isGo) {
-                    "Wi-Fi Direct Host ready at $goIp"
+                if (isGo) {
+                    _lastNotice.value = "Wi-Fi Direct Host ready ($goIp)"
                 } else {
-                    "Wi-Fi Direct linked to $goIp"
+                    registerPeer(CipherBeamPeer("$goIp:${TransferProtocol.DEFAULT_PORT}", "Wi-Fi Direct Host", goIp))
+                    _lastNotice.value = "Connected to Wi-Fi Direct Host ($goIp)"
+                    scope.launch { announceSelfToHost(goIp) }
                 }
             },
             onGroupDisconnected = {
                 _localP2pIp.value = "192.168.49.1"
+                peerMap.clear()
+                _connectedPeers.value = emptyList()
                 _lastNotice.value = "Wi-Fi Direct group closed."
             }
         )
         wifiDirect = mgr
         scope.launch { mgr.p2pPeers.collect { _p2pPeers.value = it } }
+        scope.launch { mgr.isScanning.collect { _isScanning.value = it } }
         scope.launch { mgr.isGroupFormed.collect { _isGroupFormed.value = it } }
         scope.launch { mgr.isGroupOwner.collect { _isGroupOwner.value = it } }
         scope.launch { mgr.connectedHostIp.collect { _connectedHostIp.value = it } }
@@ -272,6 +330,8 @@ object CipherBeamManager {
         scope.launch { mgr.thisDeviceAddress.collect { _thisDeviceAddress.value = it } }
         scope.launch { mgr.connectedDevices.collect { _connectedDevices.value = it } }
         scope.launch { mgr.groupNetworkName.collect { _groupNetworkName.value = it } }
+        scope.launch { mgr.groupPassphrase.collect { _groupPassphrase.value = it } }
+        scope.launch { mgr.groupFrequencyMhz.collect { _groupFrequencyMhz.value = it } }
 
         mgr.start()
         if (savedEnabled) {
@@ -279,13 +339,43 @@ object CipherBeamManager {
         }
     }
 
-    private fun mgrIpFallback(goIp: String): String =
-        wifiDirect?.getP2pLocalIpv4() ?: goIp
+    private fun registerPeer(peer: CipherBeamPeer) {
+        peerMap[peer.host] = peer
+        _connectedPeers.value = peerMap.values.sortedBy { it.name.lowercase() }
+    }
+
+    private suspend fun announceSelfToHost(hostIp: String) {
+        repeat(4) { attempt ->
+            try {
+                Socket().use { sock ->
+                    sock.tcpNoDelay = true
+                    sock.connect(InetSocketAddress(hostIp, TransferProtocol.DEFAULT_PORT), 4_000)
+                    val out = DataOutputStream(sock.getOutputStream())
+                    TransferProtocol.writePlainHandshake(
+                        out,
+                        TransferProtocol.FrameType.PEER_ANNOUNCE,
+                        JSONObject()
+                            .put("deviceName", _thisDeviceName.value)
+                            .put("port", TransferProtocol.DEFAULT_PORT)
+                    )
+                }
+                return
+            } catch (_: Exception) {
+                delay(450L * (attempt + 1))
+            }
+        }
+    }
 
     fun hasP2pPermission(): Boolean = wifiDirect?.hasRequiredPermissions() ?: false
     fun isLocationServiceEnabled(): Boolean = wifiDirect?.isLocationServiceEnabled() ?: true
     fun isWifiRadioEnabled(): Boolean = wifiDirect?.isWifiRadioEnabled() ?: true
     fun refreshP2pState() { wifiDirect?.refreshDeviceState() }
+
+    fun setAutoAccept(enabled: Boolean) {
+        _autoAccept.value = enabled
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean(KEY_AUTO_ACCEPT, enabled)?.apply()
+    }
 
     fun setEnabled(context: Context, on: Boolean) {
         init(context)
@@ -294,7 +384,7 @@ object CipherBeamManager {
         _enabled.value = on
         if (on) {
             startServer()
-            wifiDirect?.discoverPeers()
+            wifiDirect?.refreshDeviceState()
         } else {
             cancelTransfer()
             stopServer()
@@ -309,13 +399,17 @@ object CipherBeamManager {
         wifiDirect?.createGroup()
     }
 
-    fun scanP2p() {
+    fun scanP2p(resetFirst: Boolean = true) {
         val ctx = appContext ?: return
         if (!_enabled.value) setEnabled(ctx, true)
-        wifiDirect?.discoverPeers()
+        startServer()
+        wifiDirect?.discoverPeers(resetFirst = resetFirst)
     }
 
     fun connectP2pDevice(device: WifiP2pDevice) {
+        val ctx = appContext ?: return
+        if (!_enabled.value) setEnabled(ctx, true)
+        startServer()
         wifiDirect?.connectToDevice(device.deviceAddress, device.deviceName.ifBlank { device.deviceAddress })
     }
 
@@ -366,24 +460,91 @@ object CipherBeamManager {
     fun getPairingUri(): String = QrPairingCodec.encodeP2p(
         deviceName = _thisDeviceName.value,
         macAddress = _thisDeviceAddress.value,
-        hostIp = _connectedHostIp.value ?: "",
+        ssid = _groupNetworkName.value.orEmpty(),
+        passphrase = _groupPassphrase.value.orEmpty(),
+        hostIp = _connectedHostIp.value ?: if (_isGroupOwner.value) "192.168.49.1" else "",
         port = TransferProtocol.DEFAULT_PORT
     )
 
-    fun sendFile(file: File, targetHost: String? = null) {
-        val host = targetHost?.trim()?.takeIf { it.isNotBlank() } ?: _connectedHostIp.value
-        if (host.isNullOrBlank()) {
-            _lastNotice.value = "Connect to a Wi-Fi Direct peer first."
-            return
+    fun resolveUris(context: Context, uris: List<Uri>): List<CipherBeamOutgoingItem> {
+        val resolver = context.contentResolver
+        return uris.mapNotNull { uri ->
+            var displayName = "file_${System.currentTimeMillis()}"
+            var sizeBytes = 0L
+            try {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameIdx >= 0 && !cursor.isNull(nameIdx)) displayName = cursor.getString(nameIdx)
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) sizeBytes = cursor.getLong(sizeIdx)
+                        }
+                    }
+                if (sizeBytes <= 0L) {
+                    resolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                        if (afd.length > 0L) sizeBytes = afd.length
+                    }
+                }
+                val mime = resolver.getType(uri) ?: "application/octet-stream"
+                CipherBeamOutgoingItem(
+                    name = ResumeCheckpoint.sanitizeName(displayName),
+                    sizeBytes = sizeBytes,
+                    mimeType = mime,
+                    uri = uri
+                )
+            } catch (_: Exception) {
+                null
+            }
         }
+    }
+
+    fun itemFromFile(file: File): CipherBeamOutgoingItem = CipherBeamOutgoingItem(
+        name = ResumeCheckpoint.sanitizeName(file.name),
+        sizeBytes = file.length(),
+        file = file
+    )
+
+    fun defaultTargetPeer(): CipherBeamPeer? {
+        if (_connectedPeers.value.isNotEmpty()) {
+            return _connectedPeers.value.first()
+        }
+        if (_isGroupFormed.value && !_isGroupOwner.value) {
+            val host = _connectedHostIp.value
+            if (!host.isNullOrBlank()) {
+                return CipherBeamPeer("$host:${TransferProtocol.DEFAULT_PORT}", "Wi-Fi Direct Host", host)
+            }
+        }
+        return null
+    }
+
+    fun sendFile(file: File, targetHost: String? = null) {
         if (!file.exists() || !file.isFile) {
             _lastNotice.value = "File not found: ${file.name}"
+            return
+        }
+        sendItems(listOf(itemFromFile(file)), targetHost)
+    }
+
+    fun sendItems(items: List<CipherBeamOutgoingItem>, targetHost: String? = null) {
+        if (items.isEmpty()) {
+            _lastNotice.value = "Select at least one file first."
+            return
+        }
+        val targetPeer = if (!targetHost.isNullOrBlank()) {
+            val h = targetHost.trim()
+            peerMap[h] ?: CipherBeamPeer("$h:${TransferProtocol.DEFAULT_PORT}", h, h)
+        } else {
+            defaultTargetPeer()
+        }
+        if (targetPeer == null) {
+            _lastNotice.value = "Connect to a Wi-Fi Direct peer first (Scan QR or Connect)."
             return
         }
         if (_transfer.value.isActive) return
         cancelRequested.set(false)
         activeJob = scope.launch {
-            performSend(CipherBeamPeer("$host:${TransferProtocol.DEFAULT_PORT}", host, host), file)
+            performSendBatch(targetPeer, items, isLoopback = false)
         }
     }
 
@@ -393,10 +554,17 @@ object CipherBeamManager {
         cancelRequested.set(false)
         activeJob = scope.launch {
             delay(150L)
-            performSend(
+            val bytes = payloadMb * 1024L * 1024L
+            performSendBatch(
                 peer = CipherBeamPeer("loopback", "Direct Self-Test", "127.0.0.1", TransferProtocol.DEFAULT_PORT),
-                file = null,
-                syntheticBytes = payloadMb * 1024L * 1024L
+                items = listOf(
+                    CipherBeamOutgoingItem(
+                        name = "cipherbeam_p2p_test_${payloadMb}MB.bin",
+                        sizeBytes = bytes,
+                        syntheticBytes = bytes
+                    )
+                ),
+                isLoopback = true
             )
         }
     }
@@ -472,27 +640,32 @@ object CipherBeamManager {
         return dir
     }
 
-    private suspend fun performSend(peer: CipherBeamPeer, file: File?, syntheticBytes: Long = 0L) {
+    private suspend fun performSendBatch(
+        peer: CipherBeamPeer,
+        items: List<CipherBeamOutgoingItem>,
+        isLoopback: Boolean
+    ) {
         val ctx = appContext ?: return
         acquireLocks()
         val sessionId = UUID.randomUUID().toString().take(8)
-        val fileName = file?.name ?: "cipherbeam_p2p_test_${syntheticBytes / (1024 * 1024)}MB.bin"
-        val fileSize = file?.length() ?: syntheticBytes
-        val isLoopback = file == null
+        val grandTotalBytes = items.sumOf { it.sizeBytes.coerceAtLeast(0L) }
         val totalSent = AtomicLong(0L)
+        val totalResumeSkipped = AtomicLong(0L)
         var peakBps = 0.0
         var socket: Socket? = null
 
         _transfer.value = CipherBeamTransferState(
             sessionId = sessionId,
             status = CipherBeamTransferStatus.CONNECTING,
-            fileName = fileName,
+            fileName = items.first().name,
+            fileIndex = 1,
+            totalFiles = items.size,
             peerName = peer.name,
             isSending = true,
-            totalBytes = fileSize,
+            totalBytes = grandTotalBytes,
             message = "Connecting over Wi-Fi Direct…"
         )
-        TransferForegroundService.startOrUpdate(ctx, "Sending $fileName", "Connecting over Wi-Fi Direct…", -1)
+        TransferForegroundService.startOrUpdate(ctx, "Sending ${items.size} file(s)", "Connecting over Wi-Fi Direct…", -1)
 
         try {
             socket = Socket()
@@ -521,12 +694,11 @@ object CipherBeamManager {
             val serverPubKey = serverHello.getString("pubKey")
             val serverName = serverHello.optString("deviceName", peer.name)
             val cipher = keyExchange.deriveSessionCipher(serverPubKey, true, salt)
-            val lanes = if (fileSize >= 4L * 1024 * 1024) minOf(PARALLEL_LANES, serverLanes).coerceIn(1, 8) else 1
-            val suiteLabel = "${if (cipher.suite == CryptoSuite.X25519_CHACHA20_POLY1305) "X25519·ChaCha20" else "AES-256-GCM"} · ${lanes}x P2P"
+            val negotiatedLanes = if (grandTotalBytes >= 4L * 1024 * 1024) minOf(PARALLEL_LANES, serverLanes).coerceIn(1, 8) else 1
+            val suiteLabel = "${if (cipher.suite == CryptoSuite.X25519_CHACHA20_POLY1305) "X25519·ChaCha20" else "AES-256-GCM"} · ${negotiatedLanes}x P2P"
 
-            val manifest = TransferProtocol.buildManifestJson(
-                sessionId, deviceName, listOf(CipherBeamFileMeta("f0", fileName, fileSize)), lanes
-            )
+            val manifestFiles = items.map { CipherBeamFileMeta(it.id, it.name, it.sizeBytes, it.mimeType) }
+            val manifest = TransferProtocol.buildManifestJson(sessionId, deviceName, manifestFiles, negotiatedLanes)
             TransferProtocol.writeEncryptedJson(output, cipher, TransferProtocol.FrameType.TRANSFER_MANIFEST, manifest)
 
             _transfer.update {
@@ -544,86 +716,114 @@ object CipherBeamManager {
                 throw IOException(decJson.optString("reason", "Transfer declined"))
             }
             val resumeOffsets = decJson.optJSONObject("resumeOffsets")
-            val resumeOffset = if (!isLoopback) {
-                (resumeOffsets?.optLong(ResumeCheckpoint.keyFor(fileName, fileSize), 0L) ?: 0L).coerceIn(0L, fileSize)
-            } else 0L
-            if (resumeOffset > 0L) totalSent.addAndGet(resumeOffset)
-
-            val headerJson = JSONObject()
-                .put("id", "f0")
-                .put("name", fileName)
-                .put("size", fileSize)
-                .put("chunkSize", CHUNK_SIZE)
-                .put("resumeOffset", resumeOffset)
-                .put("lanes", lanes)
-            TransferProtocol.writeEncryptedJson(output, cipher, TransferProtocol.FrameType.FILE_HEADER, headerJson)
+            val token = if (negotiatedLanes > 1) cipher.deriveLaneAuthTokenHex() else ""
 
             val startNanos = System.nanoTime()
             var telemetryRunning = true
             val telemetryJob = scope.launch {
-                val window = ArrayDeque<Pair<Long, Long>>().apply { addLast(startNanos to resumeOffset) }
+                val window = ArrayDeque<Pair<Long, Long>>().apply { addLast(startNanos to 0L) }
                 while (telemetryRunning && !cancelRequested.get()) {
                     delay(200L)
                     val nowNanos = System.nanoTime()
                     val sent = totalSent.get()
+                    val netSent = (sent - totalResumeSkipped.get()).coerceAtLeast(0L)
                     val elapsedSec = ((nowNanos - startNanos).coerceAtLeast(1L)) / 1_000_000_000.0
-                    val avgBps = (sent - resumeOffset).coerceAtLeast(0L) / elapsedSec
-                    window.addLast(nowNanos to sent)
+                    val avgBps = netSent / elapsedSec
+                    window.addLast(nowNanos to netSent)
                     while (window.size > 2 && (nowNanos - window.first().first) > 1_200_000_000L) window.removeFirst()
                     val oldest = window.first()
                     val wDt = (nowNanos - oldest.first) / 1_000_000_000.0
-                    val wBps = if (wDt >= 0.4) (sent - oldest.second).coerceAtLeast(0L) / wDt else avgBps
+                    val wBps = if (wDt >= 0.4) (netSent - oldest.second).coerceAtLeast(0L) / wDt else avgBps
                     if (elapsedSec >= 1.5 && wDt >= 0.8) peakBps = maxOf(peakBps, wBps)
-                    val eta = if (avgBps > 1.0) ((fileSize - sent).coerceAtLeast(0L) / avgBps).toLong() else null
-                    val pct = if (fileSize > 0L) ((sent * 100L) / fileSize).toInt().coerceIn(0, 100) else 0
+                    val eta = if (avgBps > 1.0) ((grandTotalBytes - sent).coerceAtLeast(0L) / avgBps).toLong() else null
+                    val pct = if (grandTotalBytes > 0L) ((sent * 100L) / grandTotalBytes).toInt().coerceIn(0, 100) else 0
                     _transfer.update {
                         it.copy(
                             status = CipherBeamTransferStatus.TRANSFERRING,
                             bytesTransferred = sent,
                             averageBytesPerSecond = avgBps,
                             peakBytesPerSecond = peakBps,
-                            etaSeconds = eta,
-                            message = if (resumeOffset > 0L) "Resumed from ${resumeOffset / (1024 * 1024)} MB" else "Streaming over Wi-Fi Direct ($lanes lanes)"
+                            etaSeconds = eta
                         )
                     }
                     TransferForegroundService.startOrUpdate(
-                        ctx, "Sending $fileName ($pct%)", "%.1f MB/s avg · $serverName".format(avgBps / 1_048_576.0), pct
+                        ctx,
+                        "Sending (${items.size} file${if (items.size > 1) "s" else ""}) $pct%",
+                        "%.1f MB/s avg · $serverName".format(avgBps / 1_048_576.0),
+                        pct
                     )
                 }
             }
 
             try {
-                if (lanes > 1) {
-                    val token = cipher.deriveLaneAuthTokenHex()
-                    sendMultiLane(peer, sessionId, token, cipher, file, fileSize, lanes, resumeOffset, totalSent)
-                } else {
-                    sendSingleLane(output, cipher, file, fileSize, totalSent)
+                items.forEachIndexed { fileIndex, item ->
+                    if (cancelRequested.get()) throw CancellationException("Cancelled")
+                    val useMultiLane = negotiatedLanes > 1 && item.sizeBytes >= 4L * 1024 * 1024
+                    val resumeOffset = if (!isLoopback && useMultiLane) {
+                        (resumeOffsets?.optLong(ResumeCheckpoint.keyFor(item.name, item.sizeBytes), 0L) ?: 0L)
+                            .coerceIn(0L, item.sizeBytes)
+                    } else 0L
+                    if (resumeOffset > 0L) {
+                        totalSent.addAndGet(resumeOffset)
+                        totalResumeSkipped.addAndGet(resumeOffset)
+                    }
+
+                    val headerJson = JSONObject()
+                        .put("id", item.id)
+                        .put("fileIndex", fileIndex)
+                        .put("name", item.name)
+                        .put("size", item.sizeBytes)
+                        .put("mime", item.mimeType)
+                        .put("chunkSize", CHUNK_SIZE)
+                        .put("resumeOffset", resumeOffset)
+                        .put("lanes", if (useMultiLane) negotiatedLanes else 1)
+                    TransferProtocol.writeEncryptedJson(output, cipher, TransferProtocol.FrameType.FILE_HEADER, headerJson)
+
+                    _transfer.update {
+                        it.copy(
+                            fileName = item.name,
+                            fileIndex = fileIndex + 1,
+                            totalFiles = items.size,
+                            message = if (resumeOffset > 0L) {
+                                "Resuming ${item.name} from ${resumeOffset / (1024 * 1024)} MB"
+                            } else {
+                                "Beaming (${if (useMultiLane) negotiatedLanes else 1} lane${if (useMultiLane) "s" else ""}) ${item.name}"
+                            }
+                        )
+                    }
+
+                    if (useMultiLane) {
+                        sendMultiLane(ctx, peer, sessionId, fileIndex, token, cipher, item, negotiatedLanes, resumeOffset, totalSent)
+                    } else {
+                        sendSingleLane(ctx, output, cipher, item, totalSent)
+                    }
+
+                    TransferProtocol.writeEncryptedJson(
+                        output, cipher, TransferProtocol.FrameType.FILE_COMPLETE,
+                        JSONObject().put("gcmVerified", true).put("bytes", item.sizeBytes)
+                    )
                 }
             } finally {
                 telemetryRunning = false
                 telemetryJob.cancel()
             }
 
-            TransferProtocol.writeEncryptedJson(
-                output, cipher, TransferProtocol.FrameType.FILE_COMPLETE,
-                JSONObject().put("gcmVerified", true).put("bytes", fileSize)
-            )
             val (doneType, _) = TransferProtocol.readEncryptedJson(input, cipher)
             if (doneType != TransferProtocol.FrameType.BATCH_COMPLETE) throw IOException("Verification incomplete")
 
             val finalSec = ((System.nanoTime() - startNanos).coerceAtLeast(1L)) / 1_000_000_000.0
-            val finalAvg = (totalSent.get() - resumeOffset).coerceAtLeast(0L) / finalSec
+            val finalAvg = (totalSent.get() - totalResumeSkipped.get()).coerceAtLeast(0L) / finalSec
             _transfer.update {
                 it.copy(
                     status = CipherBeamTransferStatus.COMPLETED,
-                    bytesTransferred = fileSize,
+                    bytesTransferred = grandTotalBytes,
                     averageBytesPerSecond = finalAvg,
                     peakBytesPerSecond = maxOf(peakBps, finalAvg),
                     etaSeconds = 0L,
-                    message = "Complete · %.2f MB/s avg".format(finalAvg / 1_048_576.0)
+                    message = "Sent ${items.size} file(s) · %.2f MB/s avg".format(finalAvg / 1_048_576.0)
                 )
             }
-            _lastNotice.value = "Sent $fileName (%.2f MB/s avg)".format(finalAvg / 1_048_576.0)
+            _lastNotice.value = "Sent ${items.size} file(s) (%.2f MB/s avg)".format(finalAvg / 1_048_576.0)
         } catch (e: Exception) {
             val msg = e.message ?: "Transfer failed"
             _transfer.update {
@@ -644,25 +844,72 @@ object CipherBeamManager {
     }
 
     private suspend fun sendMultiLane(
+        ctx: Context,
         peer: CipherBeamPeer,
         sessionId: String,
+        fileIndex: Int,
         authToken: String,
         parentCipher: SessionCipher,
-        file: File?,
-        totalSize: Long,
+        item: CipherBeamOutgoingItem,
         lanes: Int,
         startOffset: Long,
         totalSent: AtomicLong
     ) = coroutineScope {
+        val totalSize = item.sizeBytes
         val nextOffset = AtomicLong(startOffset)
-        val syntheticPattern = if (file == null) ByteArray(CHUNK_SIZE).also { secureRandom.nextBytes(it) } else null
-        val fis = file?.let { FileInputStream(it) }
+        val syntheticPattern = if (item.syntheticBytes != null) ByteArray(CHUNK_SIZE).also { secureRandom.nextBytes(it) } else null
+
+        val pfd = if (item.file == null && item.uri != null) {
+            try { ctx.contentResolver.openFileDescriptor(item.uri, "r") } catch (_: Exception) { null }
+        } else null
+        val fis = when {
+            item.file != null -> FileInputStream(item.file)
+            pfd != null -> FileInputStream(pfd.fileDescriptor)
+            else -> null
+        }
         val channel = fis?.channel
+        val fallbackChannel = if (item.syntheticBytes == null && channel == null && item.uri != null) {
+            Channel<StreamChunk>(capacity = lanes * 2)
+        } else null
+
+        val readerJob = if (fallbackChannel != null) {
+            launch(Dispatchers.IO) {
+                try {
+                    ctx.contentResolver.openInputStream(item.uri!!)?.use { stream ->
+                        var skipped = 0L
+                        while (skipped < startOffset) {
+                            val s = stream.skip(startOffset - skipped)
+                            if (s <= 0L) break
+                            skipped += s
+                        }
+                        var offset = skipped
+                        while (true) {
+                            if (cancelRequested.get()) throw CancellationException("Cancelled")
+                            val buf = ByteArray(TransferProtocol.STRIPE_OFFSET_BYTES + CHUNK_SIZE)
+                            var filled = 0
+                            while (filled < CHUNK_SIZE) {
+                                val r = stream.read(buf, TransferProtocol.STRIPE_OFFSET_BYTES + filled, CHUNK_SIZE - filled)
+                                if (r <= 0) break
+                                filled += r
+                            }
+                            if (filled <= 0) break
+                            TransferProtocol.writeLongBE(buf, 0, offset)
+                            fallbackChannel.send(StreamChunk(buf, filled))
+                            offset += filled
+                        }
+                    }
+                } finally {
+                    fallbackChannel.close()
+                }
+            }
+        } else null
+
         try {
             val jobs = (0 until lanes).map { laneIdx ->
                 async(Dispatchers.IO) {
                     val ls = Socket()
-                    activeDataSockets[laneIdx] = ls
+                    val socketKey = fileIndex * 100 + laneIdx
+                    activeDataSockets[socketKey] = ls
                     val laneCipher = parentCipher.deriveLaneCipher(laneIdx)
                     val plainBuf = ByteArray(TransferProtocol.STRIPE_OFFSET_BYTES + CHUNK_SIZE)
                     val wireBuf = ByteArray(TransferProtocol.FRAME_HEADER_BYTES + TransferProtocol.STRIPE_OFFSET_BYTES + CHUNK_SIZE + TransferProtocol.GCM_TAG_BYTES)
@@ -673,60 +920,84 @@ object CipherBeamManager {
                         val out = DataOutputStream(ls.getOutputStream())
                         TransferProtocol.writePlainHandshake(
                             out, TransferProtocol.FrameType.DATA_LANE_HELLO,
-                            JSONObject().put("sessionId", sessionId).put("laneIndex", laneIdx).put("authToken", authToken)
+                            JSONObject()
+                                .put("sessionId", sessionId)
+                                .put("fileIndex", fileIndex)
+                                .put("laneIndex", laneIdx)
+                                .put("authToken", authToken)
                         )
-                        while (true) {
-                            if (cancelRequested.get()) throw CancellationException("Cancelled")
-                            val offset = nextOffset.getAndAdd(CHUNK_SIZE.toLong())
-                            if (offset >= totalSize) break
-                            val toSend = minOf(CHUNK_SIZE.toLong(), totalSize - offset).toInt()
-                            TransferProtocol.writeLongBE(plainBuf, 0, offset)
-                            if (syntheticPattern != null) {
-                                System.arraycopy(syntheticPattern, 0, plainBuf, TransferProtocol.STRIPE_OFFSET_BYTES, toSend)
-                            } else if (channel != null) {
-                                var rTotal = 0
-                                while (rTotal < toSend) {
-                                    readByteBuf.clear()
-                                    readByteBuf.position(TransferProtocol.STRIPE_OFFSET_BYTES + rTotal)
-                                    readByteBuf.limit(TransferProtocol.STRIPE_OFFSET_BYTES + toSend)
-                                    val r = channel.read(readByteBuf, offset + rTotal)
-                                    if (r <= 0) break
-                                    rTotal += r
-                                }
+                        if (fallbackChannel != null) {
+                            for (chunk in fallbackChannel) {
+                                if (cancelRequested.get()) throw CancellationException("Cancelled")
+                                TransferProtocol.writeEncryptedFrameFast(
+                                    out, laneCipher, TransferProtocol.FrameType.FILE_CHUNK_STRIPED,
+                                    chunk.buf, 0, TransferProtocol.STRIPE_OFFSET_BYTES + chunk.length, wireBuf
+                                )
+                                totalSent.addAndGet(chunk.length.toLong())
                             }
-                            TransferProtocol.writeEncryptedFrameFast(
-                                out, laneCipher, TransferProtocol.FrameType.FILE_CHUNK_STRIPED,
-                                plainBuf, 0, TransferProtocol.STRIPE_OFFSET_BYTES + toSend, wireBuf
-                            )
-                            totalSent.addAndGet(toSend.toLong())
+                        } else {
+                            while (true) {
+                                if (cancelRequested.get()) throw CancellationException("Cancelled")
+                                val offset = nextOffset.getAndAdd(CHUNK_SIZE.toLong())
+                                if (offset >= totalSize) break
+                                val toSend = minOf(CHUNK_SIZE.toLong(), totalSize - offset).toInt()
+                                TransferProtocol.writeLongBE(plainBuf, 0, offset)
+                                if (syntheticPattern != null) {
+                                    System.arraycopy(syntheticPattern, 0, plainBuf, TransferProtocol.STRIPE_OFFSET_BYTES, toSend)
+                                } else if (channel != null) {
+                                    var rTotal = 0
+                                    while (rTotal < toSend) {
+                                        readByteBuf.clear()
+                                        readByteBuf.position(TransferProtocol.STRIPE_OFFSET_BYTES + rTotal)
+                                        readByteBuf.limit(TransferProtocol.STRIPE_OFFSET_BYTES + toSend)
+                                        val r = channel.read(readByteBuf, offset + rTotal)
+                                        if (r <= 0) break
+                                        rTotal += r
+                                    }
+                                    if (rTotal <= 0) break
+                                    TransferProtocol.writeEncryptedFrameFast(
+                                        out, laneCipher, TransferProtocol.FrameType.FILE_CHUNK_STRIPED,
+                                        plainBuf, 0, TransferProtocol.STRIPE_OFFSET_BYTES + rTotal, wireBuf
+                                    )
+                                    totalSent.addAndGet(rTotal.toLong())
+                                    continue
+                                }
+                                TransferProtocol.writeEncryptedFrameFast(
+                                    out, laneCipher, TransferProtocol.FrameType.FILE_CHUNK_STRIPED,
+                                    plainBuf, 0, TransferProtocol.STRIPE_OFFSET_BYTES + toSend, wireBuf
+                                )
+                                totalSent.addAndGet(toSend.toLong())
+                            }
                         }
                         out.flush()
                         TransferProtocol.writeEncryptedJson(out, laneCipher, TransferProtocol.FrameType.LANE_COMPLETE, JSONObject())
                     } finally {
-                        activeDataSockets.remove(laneIdx)
+                        activeDataSockets.remove(socketKey)
                         try { ls.close() } catch (_: Exception) {}
                     }
                 }
             }
             jobs.awaitAll()
+            readerJob?.join()
         } finally {
             try { channel?.close() } catch (_: Exception) {}
             try { fis?.close() } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Exception) {}
         }
     }
 
     private fun sendSingleLane(
+        ctx: Context,
         output: DataOutputStream,
         cipher: SessionCipher,
-        file: File?,
-        totalSize: Long,
+        item: CipherBeamOutgoingItem,
         totalSent: AtomicLong
     ) {
         val plainBuf = ByteArray(CHUNK_SIZE)
         val wireBuf = ByteArray(TransferProtocol.FRAME_HEADER_BYTES + CHUNK_SIZE + TransferProtocol.GCM_TAG_BYTES)
-        if (file == null) {
+        if (item.syntheticBytes != null) {
             secureRandom.nextBytes(plainBuf)
-            var rem = totalSize
+            var rem = item.syntheticBytes
             while (rem > 0L) {
                 val n = minOf(CHUNK_SIZE.toLong(), rem).toInt()
                 TransferProtocol.writeEncryptedFrameFast(output, cipher, TransferProtocol.FrameType.FILE_CHUNK, plainBuf, 0, n, wireBuf)
@@ -734,7 +1005,10 @@ object CipherBeamManager {
                 totalSent.addAndGet(n.toLong())
             }
         } else {
-            FileInputStream(file).use { s ->
+            val stream = item.file?.let { FileInputStream(it) }
+                ?: item.uri?.let { ctx.contentResolver.openInputStream(it) }
+                ?: throw IOException("Unable to open ${item.name}")
+            stream.use { s ->
                 while (true) {
                     val n = s.read(plainBuf)
                     if (n <= 0) break
@@ -752,6 +1026,16 @@ object CipherBeamManager {
             val input = DataInputStream(BufferedInputStream(socket.getInputStream(), 1024 * 1024))
             val (type, json) = TransferProtocol.readPlainHandshake(input)
             when (type) {
+                TransferProtocol.FrameType.PEER_ANNOUNCE -> {
+                    val host = socket.inetAddress?.hostAddress
+                    val port = json.optInt("port", TransferProtocol.DEFAULT_PORT)
+                    val name = json.optString("deviceName", host ?: "Wi-Fi Direct Peer")
+                    if (!host.isNullOrBlank() && host != "127.0.0.1") {
+                        registerPeer(CipherBeamPeer("$host:$port", name, host, port))
+                        _lastNotice.value = "$name connected via Wi-Fi Direct"
+                    }
+                    socket.close()
+                }
                 TransferProtocol.FrameType.DATA_LANE_HELLO -> handleDataLane(socket, input, json)
                 TransferProtocol.FrameType.CLIENT_HELLO -> handleControlSession(socket, input, json)
                 else -> socket.close()
@@ -764,13 +1048,16 @@ object CipherBeamManager {
 
     private suspend fun handleDataLane(socket: Socket, input: DataInputStream, json: JSONObject) {
         val sessionId = json.optString("sessionId", "")
+        val fileIndex = json.optInt("fileIndex", 0)
         val laneIdx = json.optInt("laneIndex", -1)
         val token = json.optString("authToken", "")
         val session = activeReceiveSessions[sessionId] ?: throw SecurityException("Unknown session")
         if (token.isEmpty() || token != session.laneAuthToken) throw SecurityException("Bad token")
         tuneSocket(socket, isControl = false)
-        session.registerLaneSocket(laneIdx, socket)
-        session.fileReadySignal.await()
+        val socketKey = fileIndex * 100 + laneIdx
+        session.registerLaneSocket(socketKey, socket)
+        val slot = session.slotFor(fileIndex)
+        slot.readySignal.await()
         val laneCipher = session.parentCipher.deriveLaneCipher(laneIdx)
         val maxPayload = TransferProtocol.STRIPE_OFFSET_BYTES + 2 * 1024 * 1024
         val wireBuf = ByteArray(maxPayload + TransferProtocol.GCM_TAG_BYTES)
@@ -782,7 +1069,7 @@ object CipherBeamManager {
                 if (ft == TransferProtocol.FrameType.FILE_CHUNK_STRIPED) {
                     val offset = TransferProtocol.readLongBE(plainBuf, 0)
                     val len = plainLen - TransferProtocol.STRIPE_OFFSET_BYTES
-                    val ch = session.currentFileChannel
+                    val ch = slot.channel
                     if (ch != null && len > 0) {
                         var w = 0
                         while (w < len) {
@@ -791,11 +1078,11 @@ object CipherBeamManager {
                             writeBuf.limit(TransferProtocol.STRIPE_OFFSET_BYTES + len)
                             w += ch.write(writeBuf, offset + w)
                         }
-                        session.recordChunkSaved(offset, len)
+                        slot.recordChunkSaved(offset, len)
                     }
                     session.totalBytesTransferred.addAndGet(len.toLong())
                 } else if (ft == TransferProtocol.FrameType.LANE_COMPLETE) {
-                    session.completeLane(laneIdx)
+                    slot.completeLane(laneIdx)
                     break
                 } else {
                     throw IOException("Unexpected lane frame: $ft")
@@ -805,7 +1092,7 @@ object CipherBeamManager {
             session.failAllLanes(e)
             throw e
         } finally {
-            session.unregisterLaneSocket(laneIdx)
+            session.unregisterLaneSocket(socketKey)
             try { socket.close() } catch (_: Exception) {}
         }
     }
@@ -817,10 +1104,14 @@ object CipherBeamManager {
         var tempFile: File? = null
         var checkpoint: ResumeCheckpoint? = null
         val sessionId = UUID.randomUUID().toString().take(8)
-        val isLoopback = hello.optBoolean("loopback", false) && (socket.inetAddress?.hostAddress == "127.0.0.1")
+        val remoteHost = socket.inetAddress?.hostAddress
+        val isLoopback = hello.optBoolean("loopback", false) && (remoteHost == "127.0.0.1")
         try {
             val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), 256 * 1024))
-            val senderName = hello.optString("deviceName", socket.inetAddress?.hostAddress ?: "Peer")
+            val senderName = hello.optString("deviceName", remoteHost ?: "Peer")
+            if (!isLoopback && !remoteHost.isNullOrBlank()) {
+                registerPeer(CipherBeamPeer("$remoteHost:${TransferProtocol.DEFAULT_PORT}", senderName, remoteHost))
+            }
             val clientLanes = hello.optInt("parallelLanes", 1)
             val lanes = minOf(clientLanes, PARALLEL_LANES).coerceIn(1, 8)
             val clientCrypto = CryptoSuite.fromWireId(hello.optString("crypto", ""))
@@ -850,11 +1141,11 @@ object CipherBeamManager {
             val files = TransferProtocol.parseManifestFiles(mJson)
             val totalBytes = files.sumOf { it.sizeBytes }
 
-            val accepted = if (isLoopback) true else {
+            val accepted = if (isLoopback || _autoAccept.value) true else {
                 val def = CompletableDeferred<Boolean>()
                 pendingApproval = def
                 _incomingRequest.value = CipherBeamIncomingRequest(
-                    sid, senderName, socket.inetAddress?.hostAddress ?: "p2p", files, totalBytes, cipher.verificationCode, suiteLabel
+                    sid, senderName, remoteHost ?: "p2p", files, totalBytes, cipher.verificationCode, suiteLabel
                 )
                 def.await()
             }
@@ -880,6 +1171,7 @@ object CipherBeamManager {
                 JSONObject().put("ok", true).put("resumeOffsets", resumeOffsets)
             )
 
+            val totalResumeSkipped = AtomicLong(0L)
             val startNanos = System.nanoTime()
             var peakBps = 0.0
             var telemetryRunning = true
@@ -892,46 +1184,51 @@ object CipherBeamManager {
                         delay(200L)
                         val now = System.nanoTime()
                         val rec = activeSession.totalBytesTransferred.get()
+                        val netRec = (rec - totalResumeSkipped.get()).coerceAtLeast(0L)
                         if (rec > lastBytes) { lastBytes = rec; lastNanos = now }
                         else if (now - lastNanos > 45_000_000_000L) {
                             activeSession.failAllLanes(IOException("Transfer stalled for 45s"))
                             break
                         }
                         val sec = ((now - startNanos).coerceAtLeast(1L)) / 1_000_000_000.0
-                        val avg = rec / sec
-                        window.addLast(now to rec)
+                        val avg = netRec / sec
+                        window.addLast(now to netRec)
                         while (window.size > 2 && now - window.first().first > 1_200_000_000L) window.removeFirst()
                         val oldest = window.first()
                         val wDt = (now - oldest.first) / 1_000_000_000.0
-                        val wBps = if (wDt >= 0.4) (rec - oldest.second).coerceAtLeast(0L) / wDt else avg
+                        val wBps = if (wDt >= 0.4) (netRec - oldest.second).coerceAtLeast(0L) / wDt else avg
                         if (sec >= 1.5 && wDt >= 0.8) peakBps = maxOf(peakBps, wBps)
                         val pct = if (totalBytes > 0L) ((rec * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
-                        _transfer.value = CipherBeamTransferState(
-                            sessionId = sid,
-                            status = CipherBeamTransferStatus.TRANSFERRING,
-                            fileName = files.firstOrNull()?.name ?: "",
-                            peerName = senderName,
-                            isSending = false,
-                            bytesTransferred = rec,
-                            totalBytes = totalBytes,
-                            averageBytesPerSecond = avg,
-                            peakBytesPerSecond = peakBps,
-                            verificationCode = cipher.verificationCode,
-                            cipherSuite = suiteLabel,
-                            message = "Receiving over Wi-Fi Direct ($mLanes lanes)"
+                        _transfer.update {
+                            it.copy(
+                                sessionId = sid,
+                                status = CipherBeamTransferStatus.TRANSFERRING,
+                                peerName = senderName,
+                                isSending = false,
+                                bytesTransferred = rec,
+                                totalBytes = totalBytes,
+                                averageBytesPerSecond = avg,
+                                peakBytesPerSecond = peakBps,
+                                verificationCode = cipher.verificationCode,
+                                cipherSuite = suiteLabel,
+                                message = "Receiving over Wi-Fi Direct ($mLanes lanes)"
+                            )
+                        }
+                        TransferForegroundService.startOrUpdate(
+                            ctx, "Receiving ($pct%)", "%.1f MB/s avg · $senderName".format(avg / 1_048_576.0), pct
                         )
-                        TransferForegroundService.startOrUpdate(ctx, "Receiving ($pct%)", "%.1f MB/s avg · $senderName".format(avg / 1_048_576.0), pct)
                     }
                 }
             } else null
 
             var savedPath: String? = null
             try {
-                for (f in files) {
+                files.forEachIndexed { idx, f ->
                     val (hType, hJson) = TransferProtocol.readEncryptedJson(input, cipher)
                     if (hType != TransferProtocol.FrameType.FILE_HEADER) throw IOException("Expected file header")
                     val fName = hJson.optString("name", f.name)
                     val fSize = hJson.optLong("size", f.sizeBytes)
+                    val fIndex = hJson.optInt("fileIndex", idx)
                     val fLanes = hJson.optInt("lanes", 1)
                     val fChunk = hJson.optInt("chunkSize", CHUNK_SIZE)
                     val fResume = hJson.optLong("resumeOffset", 0L).coerceIn(0L, fSize)
@@ -942,30 +1239,42 @@ object CipherBeamManager {
                             ?: ResumeCheckpoint.createFresh(receiveDir, fName, fSize, fChunk)
                     } else null
                     tempFile = checkpoint?.partFile ?: finalFile?.let { File(receiveDir, ".${it.name}.part") }
-                    if (fResume > 0L) activeSession.totalBytesTransferred.addAndGet(fResume)
+                    if (fResume > 0L) {
+                        activeSession.totalBytesTransferred.addAndGet(fResume)
+                        totalResumeSkipped.addAndGet(fResume)
+                    }
+
+                    if (!isLoopback) {
+                        _transfer.update {
+                            it.copy(
+                                fileName = fName,
+                                fileIndex = idx + 1,
+                                totalFiles = files.size
+                            )
+                        }
+                    }
 
                     if (fLanes > 1) {
                         var raf: RandomAccessFile? = null
                         var ch: FileChannel? = null
                         var ok = false
+                        val slot = activeSession.slotFor(fIndex)
                         try {
                             if (tempFile != null) {
                                 raf = RandomAccessFile(tempFile, "rw")
                                 if (fSize > 0L && raf.length() < fSize) try { raf.setLength(fSize) } catch (_: Exception) {}
                                 ch = raf.channel
                             }
-                            activeSession.prepareFile(ch, checkpoint)
+                            slot.prepare(ch, checkpoint)
                             val (cType, _) = TransferProtocol.readEncryptedJson(input, cipher)
                             if (cType != TransferProtocol.FrameType.FILE_COMPLETE) throw IOException("Missing FILE_COMPLETE")
-                            activeSession.laneFinishedSignal.values.forEach { it.await() }
+                            slot.laneFinished.values.forEach { it.await() }
                             ch?.force(false)
                             ok = true
                             checkpoint?.delete()
                         } finally {
                             if (!ok) checkpoint?.save()
-                            activeSession.currentFileChannel = null
-                            activeSession.currentCheckpoint = null
-                            activeSession.resetFileReady()
+                            activeSession.removeSlot(fIndex)
                             try { ch?.close() } catch (_: Exception) {}
                             try { raf?.close() } catch (_: Exception) {}
                         }
@@ -1000,8 +1309,9 @@ object CipherBeamManager {
             TransferProtocol.writeEncryptedJson(output, cipher, TransferProtocol.FrameType.BATCH_COMPLETE, JSONObject().put("verified", true))
             if (!isLoopback) {
                 val rec = activeSession.totalBytesTransferred.get()
+                val netRec = (rec - totalResumeSkipped.get()).coerceAtLeast(0L)
                 val sec = ((System.nanoTime() - startNanos).coerceAtLeast(1L)) / 1_000_000_000.0
-                val avg = rec / sec
+                val avg = netRec / sec
                 _transfer.update {
                     it.copy(
                         status = CipherBeamTransferStatus.COMPLETED,
@@ -1009,10 +1319,10 @@ object CipherBeamManager {
                         averageBytesPerSecond = avg,
                         peakBytesPerSecond = maxOf(peakBps, avg),
                         savedFilePath = savedPath,
-                        message = "Saved to Downloads/CipherBeam"
+                        message = "Saved ${files.size} file(s) to Downloads/CipherBeam"
                     )
                 }
-                _lastNotice.value = "Received into Downloads/CipherBeam (%.2f MB/s avg)".format(avg / 1_048_576.0)
+                _lastNotice.value = "Received ${files.size} file(s) into Downloads/CipherBeam (%.2f MB/s avg)".format(avg / 1_048_576.0)
             }
         } catch (e: Exception) {
             if (checkpoint == null) tempFile?.delete()

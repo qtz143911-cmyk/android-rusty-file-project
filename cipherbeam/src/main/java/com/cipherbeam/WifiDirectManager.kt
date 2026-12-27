@@ -15,6 +15,7 @@ import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -25,9 +26,14 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /**
- * Pure Wi-Fi Direct (WifiP2pManager) discovery, current-device status,
- * group inspection, and QR pairing manager.
- * Depends strictly on Wi-Fi Direct + Location permission (zero router / LAN scan).
+ * Pure Wi-Fi Direct (WifiP2pManager) discovery, group credential sharing,
+ * current-device status, and direct QR pairing manager.
+ *
+ * Key Android 10+ (API 29+) improvements:
+ * - Captures real `group.networkName` (DIRECT-xx-...) and `group.passphrase` for QR pairing.
+ * - Joins directly via `WifiP2pConfig.Builder().setNetworkName().setPassphrase()` — bypasses
+ *   Android MAC masking (`02:00:00:00:00:00`) and WPS discovery timeouts completely.
+ * - Handles `BUSY` / stale group cleanup cleanly when switching from Host to Scan/QR Join.
  */
 class WifiDirectManager(
     private val context: Context,
@@ -40,10 +46,14 @@ class WifiDirectManager(
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val locationManager: LocationManager? =
         context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var channel: WifiP2pManager.Channel? = null
     private var receiverRegistered = false
+    private var groupInfoRetries = 0
+    private var scanRetries = 0
     @Volatile private var pendingQrTargetName: String? = null
+    @Volatile private var pendingQrPayload: QrP2pPayload? = null
 
     private val _p2pEnabled = MutableStateFlow(false)
     val p2pEnabled: StateFlow<Boolean> = _p2pEnabled.asStateFlow()
@@ -60,8 +70,17 @@ class WifiDirectManager(
     private val _groupNetworkName = MutableStateFlow<String?>(null)
     val groupNetworkName: StateFlow<String?> = _groupNetworkName.asStateFlow()
 
+    private val _groupPassphrase = MutableStateFlow<String?>(null)
+    val groupPassphrase: StateFlow<String?> = _groupPassphrase.asStateFlow()
+
+    private val _groupFrequencyMhz = MutableStateFlow<Int?>(null)
+    val groupFrequencyMhz: StateFlow<Int?> = _groupFrequencyMhz.asStateFlow()
+
     private val _p2pPeers = MutableStateFlow<List<WifiP2pDevice>>(emptyList())
     val p2pPeers: StateFlow<List<WifiP2pDevice>> = _p2pPeers.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     private val _connectedHostIp = MutableStateFlow<String?>(null)
     val connectedHostIp: StateFlow<String?> = _connectedHostIp.asStateFlow()
@@ -83,7 +102,8 @@ class WifiDirectManager(
         if (!targetName.isNullOrBlank() && !_isGroupFormed.value) {
             val match = list.firstOrNull {
                 it.deviceName.equals(targetName, ignoreCase = true) ||
-                    it.deviceName.contains(targetName, ignoreCase = true)
+                    it.deviceName.contains(targetName, ignoreCase = true) ||
+                    targetName.contains(it.deviceName, ignoreCase = true)
             }
             if (match != null) {
                 pendingQrTargetName = null
@@ -94,7 +114,7 @@ class WifiDirectManager(
 
         if (!_isGroupFormed.value) {
             _statusText.value = if (list.isEmpty()) {
-                "Scanning Wi-Fi Direct… Keep Location ON & open CipherBeam on the other device."
+                "No nearby Wi-Fi Direct devices yet. Open CipherBeam on the other phone & tap Scan."
             } else {
                 "Found ${list.size} Wi-Fi Direct device(s). Tap Connect."
             }
@@ -104,6 +124,10 @@ class WifiDirectManager(
     private val groupInfoListener = WifiP2pManager.GroupInfoListener { group: WifiP2pGroup? ->
         if (group != null) {
             _groupNetworkName.value = group.networkName
+            _groupPassphrase.value = group.passphrase?.takeIf { it.isNotBlank() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && group.frequency > 0) {
+                _groupFrequencyMhz.value = group.frequency
+            }
             val names = mutableListOf<String>()
             if (group.isGroupOwner) {
                 group.clientList?.forEach { client ->
@@ -115,8 +139,18 @@ class WifiDirectManager(
                 }
             }
             _connectedDevices.value = names
+
+            // Retry briefly if Android has not populated the passphrase yet
+            if (group.isGroupOwner && group.passphrase.isNullOrBlank() && groupInfoRetries < 5) {
+                groupInfoRetries++
+                mainHandler.postDelayed({ requestGroupInfo() }, 700L)
+            } else {
+                groupInfoRetries = 0
+            }
         } else {
             _groupNetworkName.value = null
+            _groupPassphrase.value = null
+            _groupFrequencyMhz.value = null
             _connectedDevices.value = emptyList()
         }
     }
@@ -127,11 +161,15 @@ class WifiDirectManager(
             _isGroupFormed.value = true
             _isGroupOwner.value = info.isGroupOwner
             _connectedHostIp.value = goIp
+            _isScanning.value = false
+            pendingQrPayload = null
+            pendingQrTargetName = null
             _statusText.value = if (info.isGroupOwner) {
                 "Hosting Wi-Fi Direct group (${goIp ?: "192.168.49.1"})"
             } else {
                 "Wi-Fi Direct connected to ${goIp ?: "192.168.49.1"}"
             }
+            groupInfoRetries = 0
             requestGroupInfo()
             if (!goIp.isNullOrBlank()) {
                 onGroupConnected(goIp, info.isGroupOwner)
@@ -143,6 +181,8 @@ class WifiDirectManager(
             _connectedHostIp.value = null
             _connectedDevices.value = emptyList()
             _groupNetworkName.value = null
+            _groupPassphrase.value = null
+            _groupFrequencyMhz.value = null
             if (wasFormed) {
                 _statusText.value = "Wi-Fi Direct disconnected."
                 onGroupDisconnected()
@@ -157,8 +197,13 @@ class WifiDirectManager(
                     val state = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)
                     _p2pEnabled.value = state == WifiP2pManager.WIFI_P2P_STATE_ENABLED
                     if (!_p2pEnabled.value) {
-                        _statusText.value = "Turn ON Wi-Fi radio to use Wi-Fi Direct (no router needed)."
+                        _isScanning.value = false
+                        _statusText.value = "Turn ON Wi-Fi switch to use Wi-Fi Direct (no router needed)."
                     }
+                }
+                WifiP2pManager.WIFI_P2P_DISCOVERY_CHANGED_ACTION -> {
+                    val state = intent.getIntExtra(WifiP2pManager.EXTRA_DISCOVERY_STATE, -1)
+                    _isScanning.value = state == WifiP2pManager.WIFI_P2P_DISCOVERY_STARTED
                 }
                 WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION -> {
                     val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -201,6 +246,7 @@ class WifiDirectManager(
         if (!receiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
+                addAction(WifiP2pManager.WIFI_P2P_DISCOVERY_CHANGED_ACTION)
                 addAction(WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION)
                 addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
                 addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
@@ -226,6 +272,7 @@ class WifiDirectManager(
                 }
                 mgr.requestConnectionInfo(ch, connectionInfoListener)
                 requestGroupInfo()
+                requestPeers()
             } catch (_: SecurityException) {
             }
         }
@@ -246,12 +293,10 @@ class WifiDirectManager(
         }
     }
 
-    fun hasLocationPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            android.Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    fun hasLocationPermission(): Boolean = ContextCompat.checkSelfPermission(
+        context,
+        android.Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
 
     fun hasRequiredPermissions(): Boolean {
         val locOk = hasLocationPermission()
@@ -306,7 +351,7 @@ class WifiDirectManager(
     }
 
     @SuppressLint("MissingPermission")
-    fun discoverPeers() {
+    fun discoverPeers(resetFirst: Boolean = false) {
         val mgr = manager ?: return
         val ch = channel ?: return
         if (!hasRequiredPermissions()) {
@@ -317,20 +362,50 @@ class WifiDirectManager(
             _statusText.value = "Turn ON Location (GPS) for Wi-Fi Direct discovery."
             return
         }
+        if (!isWifiRadioEnabled()) {
+            _statusText.value = "Turn ON Wi-Fi switch (no router needed)."
+            return
+        }
         refreshDeviceState()
+        _isScanning.value = true
         _statusText.value = "Scanning Wi-Fi Direct devices…"
-        try {
-            mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() {
-                    requestPeers()
-                }
-                override fun onFailure(reason: Int) {
-                    _statusText.value = "P2P scan failed (code $reason). Ensure Wi-Fi & Location are ON."
-                    Log.w(TAG, "discoverPeers failed: $reason")
-                }
-            })
-        } catch (_: SecurityException) {
-            _statusText.value = "Location permission required for Wi-Fi Direct."
+
+        val startScan = {
+            try {
+                mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        scanRetries = 0
+                        requestPeers()
+                    }
+                    override fun onFailure(reason: Int) {
+                        if (reason == WifiP2pManager.BUSY && scanRetries < 2) {
+                            scanRetries++
+                            _statusText.value = "Wi-Fi Direct busy — retrying scan…"
+                            mainHandler.postDelayed({ discoverPeers(resetFirst = false) }, 1200L)
+                        } else {
+                            _isScanning.value = false
+                            _statusText.value = formatFailure("Scan failed", reason)
+                            Log.w(TAG, "discoverPeers failed: $reason")
+                        }
+                    }
+                })
+            } catch (_: SecurityException) {
+                _isScanning.value = false
+                _statusText.value = "Location permission required for Wi-Fi Direct."
+            }
+        }
+
+        if (resetFirst) {
+            try {
+                mgr.stopPeerDiscovery(ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() = startScan()
+                    override fun onFailure(reason: Int) = startScan()
+                })
+            } catch (_: Exception) {
+                startScan()
+            }
+        } else {
+            startScan()
         }
     }
 
@@ -343,19 +418,36 @@ class WifiDirectManager(
             return
         }
         if (!isLocationServiceEnabled()) {
-            _statusText.value = "Turn ON Location (GPS) to host a Wi-Fi Direct group."
+            _statusText.value = "Turn ON Location (GPS) to host Wi-Fi Direct."
+            return
+        }
+        if (!isWifiRadioEnabled()) {
+            _statusText.value = "Turn ON Wi-Fi switch (no router needed)."
+            return
+        }
+        if (_isGroupFormed.value && _isGroupOwner.value) {
+            requestGroupInfo()
             return
         }
         _statusText.value = "Starting Wi-Fi Direct host group…"
+        groupInfoRetries = 0
         try {
             mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    _statusText.value = "Wi-Fi Direct Host active. Ready for peer to connect."
+                    _statusText.value = "Wi-Fi Direct Host active. Ready for QR scan or Connect."
                     mgr.requestConnectionInfo(ch, connectionInfoListener)
                     requestGroupInfo()
+                    // Delayed refreshes guarantee group SSID & passphrase arrive for QR generation
+                    mainHandler.postDelayed({ requestGroupInfo() }, 700L)
+                    mainHandler.postDelayed({ requestGroupInfo() }, 1800L)
                 }
                 override fun onFailure(reason: Int) {
-                    _statusText.value = "Could not host P2P group (code $reason)."
+                    if (reason == WifiP2pManager.BUSY) {
+                        // Often means a group already exists or scan is active; inspect existing group first
+                        mgr.requestConnectionInfo(ch, connectionInfoListener)
+                        requestGroupInfo()
+                    }
+                    _statusText.value = formatFailure("Host failed", reason)
                     Log.w(TAG, "createGroup failed: $reason")
                 }
             })
@@ -364,17 +456,89 @@ class WifiDirectManager(
         }
     }
 
+    /**
+     * Connects to a peer decoded from a CipherBeam QR code.
+     * Priority order:
+     * 1. Android 10+ direct SSID + passphrase join (`WifiP2pConfig.Builder`) — instant, no MAC masking!
+     * 2. Direct MAC address join (when unmasked).
+     * 3. Peer discovery + device name match fallback.
+     */
+    @SuppressLint("MissingPermission")
     fun connectByQrPayload(payload: QrP2pPayload) {
         if (!hasRequiredPermissions()) {
             _statusText.value = "Grant Location & Nearby Wi-Fi permissions to pair via QR."
             return
         }
+        if (!isLocationServiceEnabled()) {
+            _statusText.value = "Turn ON Location (GPS) to connect via QR."
+            return
+        }
+        pendingQrPayload = payload
+        val mgr = manager ?: return
+        val ch = channel ?: return
+
+        val performConnect = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && payload.hasGroupCredentials) {
+                try {
+                    val config = WifiP2pConfig.Builder()
+                        .setNetworkName(payload.ssid)
+                        .setPassphrase(payload.passphrase)
+                        .enablePersistentMode(false)
+                        .build()
+                    _statusText.value = "Joining ${payload.deviceName} via Wi-Fi Direct QR…"
+                    mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
+                        override fun onSuccess() {
+                            _statusText.value = "Connecting directly to ${payload.deviceName}…"
+                        }
+                        override fun onFailure(reason: Int) {
+                            Log.w(TAG, "QR SSID+pass connect failed ($reason), falling back")
+                            fallbackQrConnect(payload)
+                        }
+                    })
+                } catch (e: Exception) {
+                    Log.w(TAG, "WifiP2pConfig.Builder exception, falling back", e)
+                    fallbackQrConnect(payload)
+                }
+            } else {
+                fallbackQrConnect(payload)
+            }
+        }
+
+        // If this device is currently hosting its own group, leave it first so joining succeeds cleanly!
+        if (_isGroupFormed.value) {
+            _statusText.value = "Leaving previous group to join ${payload.deviceName}…"
+            try {
+                mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        _isGroupFormed.value = false
+                        _isGroupOwner.value = false
+                        _connectedHostIp.value = null
+                        _connectedDevices.value = emptyList()
+                        _groupNetworkName.value = null
+                        _groupPassphrase.value = null
+                        mainHandler.postDelayed({ performConnect() }, 450L)
+                    }
+                    override fun onFailure(reason: Int) {
+                        mainHandler.postDelayed({ performConnect() }, 300L)
+                    }
+                })
+            } catch (_: Exception) {
+                performConnect()
+            }
+        } else {
+            performConnect()
+        }
+    }
+
+    private fun fallbackQrConnect(payload: QrP2pPayload) {
         if (payload.hasUsableMac) {
             connectToDevice(payload.macAddress, payload.deviceName)
         } else if (payload.deviceName.isNotBlank()) {
             pendingQrTargetName = payload.deviceName
             _statusText.value = "Searching Wi-Fi Direct for '${payload.deviceName}' from QR…"
-            discoverPeers()
+            discoverPeers(resetFirst = true)
+        } else {
+            _statusText.value = "QR missing Wi-Fi Direct credentials. Ask receiver to tap Receive first."
         }
     }
 
@@ -394,10 +558,10 @@ class WifiDirectManager(
         try {
             mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    _statusText.value = "Pairing initiated with $deviceName…"
+                    _statusText.value = "Invitation sent to $deviceName — tap Accept if prompted."
                 }
                 override fun onFailure(reason: Int) {
-                    _statusText.value = "Wi-Fi Direct connect failed (code $reason)."
+                    _statusText.value = formatFailure("Connect failed", reason)
                     Log.w(TAG, "connect failed: $reason")
                 }
             })
@@ -410,6 +574,7 @@ class WifiDirectManager(
         val mgr = manager ?: return
         val ch = channel ?: return
         pendingQrTargetName = null
+        pendingQrPayload = null
         try {
             mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
@@ -418,6 +583,8 @@ class WifiDirectManager(
                     _connectedHostIp.value = null
                     _connectedDevices.value = emptyList()
                     _groupNetworkName.value = null
+                    _groupPassphrase.value = null
+                    _groupFrequencyMhz.value = null
                     _statusText.value = "Wi-Fi Direct disconnected."
                     onGroupDisconnected()
                 }
@@ -427,6 +594,12 @@ class WifiDirectManager(
             })
         } catch (_: Exception) {
         }
+    }
+
+    private fun formatFailure(prefix: String, reason: Int): String = when (reason) {
+        WifiP2pManager.P2P_UNSUPPORTED -> "$prefix: Wi-Fi Direct unsupported on device."
+        WifiP2pManager.BUSY -> "$prefix: Wi-Fi Direct busy — toggle Wi-Fi OFF/ON."
+        else -> "$prefix (code $reason). Ensure Wi-Fi & Location are ON."
     }
 
     @SuppressLint("MissingPermission")
@@ -452,6 +625,7 @@ class WifiDirectManager(
     }
 
     fun shutdown() {
+        mainHandler.removeCallbacksAndMessages(null)
         if (receiverRegistered) {
             try {
                 context.unregisterReceiver(p2pReceiver)

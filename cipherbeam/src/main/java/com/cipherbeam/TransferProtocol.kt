@@ -22,6 +22,7 @@ object TransferProtocol {
         const val CLIENT_HELLO: Byte = 0x01
         const val SERVER_HELLO: Byte = 0x02
         const val DATA_LANE_HELLO: Byte = 0x03
+        const val PEER_ANNOUNCE: Byte = 0x04
 
         const val TRANSFER_MANIFEST: Byte = 0x10
         const val TRANSFER_ACCEPT: Byte = 0x11
