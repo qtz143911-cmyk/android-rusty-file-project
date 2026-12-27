@@ -106,7 +106,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.TextStyle
-import com.rustyfiles.android.network.FerryManager
+import com.cipherbeam.CipherBeamManager
 import com.rustyfiles.android.storage.CleanerModule
 import com.rustyfiles.android.storage.CleanerScanResult
 import com.rustyfiles.android.storage.DirectoryAnalysis
@@ -122,7 +122,7 @@ import com.rustyfiles.android.storage.VolumeAnalysis
 import com.rustyfiles.android.storage.VolumeKind
 import com.rustyfiles.android.ui.AppCardRadius
 import com.rustyfiles.android.ui.BrowserTab
-import com.rustyfiles.android.ui.FerrySettingsDialogContent
+import com.rustyfiles.android.ui.CipherBeamDialogContent
 import com.rustyfiles.android.ui.FileBadgeIcon
 import com.rustyfiles.android.ui.FileThumbnailOrBadge
 import com.rustyfiles.android.ui.FolderColorOptions
@@ -138,7 +138,7 @@ import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
 import com.rustyfiles.android.ui.AnalyzerBottomLeftDock
-import com.rustyfiles.android.ui.FerryBottomDockButton
+import com.rustyfiles.android.ui.CipherBeamBottomDockButton
 import com.rustyfiles.android.ui.AppBottomNavBar
 import com.rustyfiles.android.ui.RefinedTopDock
 import com.rustyfiles.android.ui.ShareItemsDialog
@@ -305,17 +305,17 @@ private fun RustyFilesScreen(
         tabs = tabs.map { if (it.id == activeTabId) it.copy(path = currentPath) else it }
     }
 
-    // Initialize Ferry service once
+    // Initialize CipherBeam Wi-Fi Direct module once
     LaunchedEffect(Unit) {
-        FerryManager.init(context)
+        CipherBeamManager.init(context)
     }
-    val ferryEnabled by FerryManager.enabled.collectAsState()
-    val ferryIncoming by FerryManager.incomingRequest.collectAsState()
+    val cipherBeamEnabled by CipherBeamManager.enabled.collectAsState()
+    val cipherBeamIncoming by CipherBeamManager.incomingRequest.collectAsState()
 
     var pinnedPaths by remember { mutableStateOf(TagsAndPinsStore.loadPins(context)) }
 
-    var showFerryDialog by remember { mutableStateOf(false) }
-    var ferrySendTarget by remember { mutableStateOf<File?>(null) }
+    var showCipherBeamDialog by remember { mutableStateOf(false) }
+    var cipherBeamSendTarget by remember { mutableStateOf<File?>(null) }
 
     var showHidden by remember { mutableStateOf(false) }
     var sortAsc by remember { mutableStateOf(true) }
@@ -691,7 +691,7 @@ private fun RustyFilesScreen(
                             )
                         }
                     }
-                    // Separate floating Analyzer & Ferry docks anchored above the bottom nav bar
+                    // Separate floating Analyzer & CipherBeam docks anchored above the bottom nav bar
                     if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
                         Row(
                             modifier = Modifier
@@ -714,11 +714,11 @@ private fun RustyFilesScreen(
                                     }
                                 }
                             )
-                            FerryBottomDockButton(
-                                ferryOn = ferryEnabled,
+                            CipherBeamBottomDockButton(
+                                cipherBeamOn = cipherBeamEnabled,
                                 onClick = {
-                                    ferrySendTarget = null
-                                    showFerryDialog = true
+                                    cipherBeamSendTarget = null
+                                    showCipherBeamDialog = true
                                 }
                             )
                         }
@@ -790,9 +790,9 @@ private fun RustyFilesScreen(
                 },
                 onChangeFontScale = onChangeFontScale,
                 onToggleGridViewDefault = { gridView = it },
-                onOpenFerry = {
-                    ferrySendTarget = null
-                    showFerryDialog = true
+                onOpenCipherBeam = {
+                    cipherBeamSendTarget = null
+                    showCipherBeamDialog = true
                 },
                 onBack = { showSettings = false },
                 modifier = Modifier.padding(innerPadding)
@@ -909,9 +909,9 @@ private fun RustyFilesScreen(
                 onOpenClean = { activeTab = AppTab.CLEAN },
                 onOpenVault = { activeTab = AppTab.VAULT },
                 onOpenToolbox = { activeTab = AppTab.TOOLS },
-                onOpenFerry = {
-                    ferrySendTarget = null
-                    showFerryDialog = true
+                onOpenCipherBeam = {
+                    cipherBeamSendTarget = null
+                    showCipherBeamDialog = true
                 },
                 onOpenScanner = {
                     try {
@@ -1006,10 +1006,10 @@ private fun RustyFilesScreen(
                         query = ""
                         deepSearch = false
                     },
-                    ferryOn = ferryEnabled,
-                    onOpenFerry = {
-                        ferrySendTarget = null
-                        showFerryDialog = true
+                    cipherBeamOn = cipherBeamEnabled,
+                    onOpenCipherBeam = {
+                        cipherBeamSendTarget = null
+                        showCipherBeamDialog = true
                     },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
@@ -1249,7 +1249,7 @@ private fun RustyFilesScreen(
         }
     }
 
-    // Item details + Inspector (Thumbnail, Color Tags, Hash, Ferry, Recycle Bin)
+    // Item details + Inspector (Thumbnail, Color Tags, Hash, CipherBeam, Recycle Bin)
     selectedItem?.let { item ->
         val fullPath = File(currentPath, item.name).absolutePath
         val isArch = remember(fullPath, item.isDir) { !item.isDir && bridge.isArchive(fullPath) }
@@ -1360,7 +1360,7 @@ private fun RustyFilesScreen(
                     }
                 }
 
-                // Send with Ferry & Pin/Recycle Bin quick actions
+                // Send with CipherBeam & Pin/Recycle Bin quick actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1386,12 +1386,12 @@ private fun RustyFilesScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = RustOrange),
                             onClick = {
-                                ferrySendTarget = File(fullPath)
+                                cipherBeamSendTarget = File(fullPath)
                                 selectedItem = null
-                                showFerryDialog = true
+                                showCipherBeamDialog = true
                             }
                         ) {
-                            Text("Send with Ferry", maxLines = 1, fontSize = 12.sp)
+                            Text("Send with CipherBeam", maxLines = 1, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1504,10 +1504,10 @@ private fun RustyFilesScreen(
     if (shareTargets.isNotEmpty()) {
         ShareItemsDialog(
             targets = shareTargets,
-            onSendWithFerry = { file ->
+            onSendWithCipherBeam = { file ->
                 shareTargets = emptyList()
-                ferrySendTarget = file
-                showFerryDialog = true
+                cipherBeamSendTarget = file
+                showCipherBeamDialog = true
             },
             onDismiss = { shareTargets = emptyList() }
         )
@@ -2040,17 +2040,17 @@ private fun RustyFilesScreen(
         )
     }
 
-    // Ferry (LAN P2P Sharing) Dialog
-    if (showFerryDialog) {
+    // CipherBeam (LAN P2P Sharing) Dialog
+    if (showCipherBeamDialog) {
         AlertDialog(
-            onDismissRequest = { showFerryDialog = false },
-            title = { Text("Ferry • Local Sharing") },
+            onDismissRequest = { showCipherBeamDialog = false },
+            title = { Text("CipherBeam • Wi-Fi Direct") },
             text = {
-                FerrySettingsDialogContent(
-                    sendTarget = ferrySendTarget,
-                    onClose = {
-                        showFerryDialog = false
-                        ferrySendTarget = null
+                CipherBeamDialogContent(
+                    sendTarget = cipherBeamSendTarget,
+                    onDismiss = {
+                        showCipherBeamDialog = false
+                        cipherBeamSendTarget = null
                     }
                 )
             },
@@ -2058,18 +2058,18 @@ private fun RustyFilesScreen(
         )
     }
 
-    // Incoming Ferry Transfer Request Dialog
-    ferryIncoming?.let { req ->
+    // Incoming CipherBeam Transfer Request Dialog
+    cipherBeamIncoming?.let { req ->
         AlertDialog(
-            onDismissRequest = { FerryManager.respondIncoming(false) },
-            title = { Text("Incoming Ferry Transfer") },
+            onDismissRequest = { CipherBeamManager.respondIncoming(false) },
+            title = { Text("Incoming CipherBeam Transfer") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${req.senderName} wants to send you:")
-                    Text(req.fileName, fontWeight = FontWeight.Bold, color = RustAmber)
-                    Text("Size: ${formatSize(req.sizeBytes)}", style = MaterialTheme.typography.bodySmall)
+                    Text(req.files.firstOrNull()?.name ?: "File", fontWeight = FontWeight.Bold, color = RustAmber)
+                    Text("Size: ${formatSize(req.totalBytes)} · SAS ${req.verificationCode}", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Saved to Downloads/Ferry after SHA-256 verification.",
+                        "Saved to Downloads/CipherBeam (${req.cipherSuite}).",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2078,13 +2078,13 @@ private fun RustyFilesScreen(
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = RustOrange),
-                    onClick = { FerryManager.respondIncoming(true) }
+                    onClick = { CipherBeamManager.respondIncoming(true) }
                 ) {
                     Text("Accept")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { FerryManager.respondIncoming(false) }) {
+                OutlinedButton(onClick = { CipherBeamManager.respondIncoming(false) }) {
                     Text("Decline")
                 }
             }

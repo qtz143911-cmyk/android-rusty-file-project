@@ -52,7 +52,7 @@ fun FullSettingsScreen(
     onChangeFolderSize: (Float) -> Unit,
     onChangeFontScale: (Float) -> Unit,
     onToggleGridViewDefault: (Boolean) -> Unit,
-    onOpenFerry: () -> Unit,
+    onOpenCipherBeam: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -315,18 +315,18 @@ fun FullSettingsScreen(
             Switch(checked = gridViewDefault, onCheckedChange = onToggleGridViewDefault)
         }
 
-        // Ferry entry
+        // CipherBeam entry
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable { onOpenFerry() }
+                .clickable { onOpenCipherBeam() }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Ferry • Local Sharing", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp)
+                Text("CipherBeam • Wi-Fi Direct", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp)
                 Text(
                     "Send files directly over Wi-Fi with SHA-256 verification",
                     style = MaterialTheme.typography.bodySmall,

@@ -58,7 +58,7 @@ private data class ShareEntryNode(
 @Composable
 fun ShareItemsDialog(
     targets: List<File>,
-    onSendWithFerry: ((File) -> Unit)? = null,
+    onSendWithCipherBeam: ((File) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -316,9 +316,9 @@ fun ShareItemsDialog(
                     }
                 }
 
-                // Ferry • Local Wi-Fi Sharing (direct for single file, auto-ZIP for multiple/folders)
-                if (onSendWithFerry != null) {
-                    var ferryPreparing by remember { mutableStateOf(false) }
+                // CipherBeam • Wi-Fi Direct Sharing (direct for single file, auto-ZIP for multiple/folders)
+                if (onSendWithCipherBeam != null) {
+                    var cipherBeamPreparing by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -328,15 +328,15 @@ fun ShareItemsDialog(
                                     colors = listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
                                 )
                             )
-                            .clickable(enabled = busyPlatform == null && !ferryPreparing) {
+                            .clickable(enabled = busyPlatform == null && !cipherBeamPreparing) {
                                 if (effectiveTargets.isEmpty()) {
                                     Toast.makeText(context, "Select at least one folder or file", Toast.LENGTH_SHORT).show()
                                     return@clickable
                                 }
                                 if (effectiveTargets.size == 1 && effectiveTargets.first().isFile && !shareAsZip) {
-                                    onSendWithFerry(effectiveTargets.first())
+                                    onSendWithCipherBeam(effectiveTargets.first())
                                 } else {
-                                    ferryPreparing = true
+                                    cipherBeamPreparing = true
                                     scope.launch {
                                         val zipFile = withContext(Dispatchers.IO) {
                                             runCatching {
@@ -347,11 +347,11 @@ fun ShareItemsDialog(
                                                 )
                                             }.getOrNull()
                                         }
-                                        ferryPreparing = false
+                                        cipherBeamPreparing = false
                                         if (zipFile != null) {
-                                            onSendWithFerry(zipFile)
+                                            onSendWithCipherBeam(zipFile)
                                         } else {
-                                            Toast.makeText(context, "Could not prepare ZIP for Ferry", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "Could not prepare ZIP for CipherBeam", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 }
@@ -367,7 +367,7 @@ fun ShareItemsDialog(
                                 .background(Color.White.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (ferryPreparing) {
+                            if (cipherBeamPreparing) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
@@ -379,13 +379,13 @@ fun ShareItemsDialog(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ferry • Local Wi-Fi Sharing",
+                                text = "CipherBeam • Wi-Fi Direct Sharing",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Text(
-                                text = if (ferryPreparing) "Packing ZIP for Ferry..."
+                                text = if (cipherBeamPreparing) "Packing ZIP for CipherBeam..."
                                 else if (effectiveTargets.size == 1 && effectiveTargets.first().isFile && !shareAsZip)
                                     "Send direct over Wi-Fi / LAN with SHA-256"
                                 else "Send as ZIP over Wi-Fi / LAN with SHA-256",

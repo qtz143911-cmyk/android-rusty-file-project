@@ -69,7 +69,7 @@ fun HomeDashboardScreen(
     onOpenClean: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenToolbox: () -> Unit,
-    onOpenFerry: () -> Unit,
+    onOpenCipherBeam: () -> Unit,
     onOpenScanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -362,7 +362,7 @@ fun HomeDashboardScreen(
             HomeToolShortcut("Clean up", Color(0xFF7CE0CE), "CLEAN", onOpenClean),
             HomeToolShortcut("Vault", Color(0xFFC4B5FD), "VAULT", onOpenVault),
             HomeToolShortcut("Toolbox", Color(0xFFF9A8B8), "TOOLBOX", onOpenToolbox),
-            HomeToolShortcut("Nearby", Color(0xFFCBE658), "NEARBY", onOpenFerry),
+            HomeToolShortcut("Nearby", Color(0xFFCBE658), "NEARBY", onOpenCipherBeam),
             HomeToolShortcut("Browse", Color(0xFF93C5FD), "BROWSE", onOpenStorage),
             HomeToolShortcut("Scan", Color(0xFFFCD36D), "SCAN", onOpenScanner),
             HomeToolShortcut("Settings", Color(0xFFFCA58A), "SETTINGS", onOpenSettings),

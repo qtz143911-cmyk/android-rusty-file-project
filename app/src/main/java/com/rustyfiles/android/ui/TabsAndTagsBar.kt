@@ -44,7 +44,7 @@ data class BrowserTab(
 }
 
 /**
- * Slim single-row folder tab bar with compact trailing Ferry toggle chip.
+ * Slim single-row folder tab bar with compact trailing Beam toggle chip.
  */
 @Composable
 fun FolderTabBar(
@@ -53,8 +53,8 @@ fun FolderTabBar(
     onSelectTab: (BrowserTab) -> Unit,
     onCloseTab: (BrowserTab) -> Unit,
     onAddTab: () -> Unit,
-    ferryOn: Boolean = false,
-    onOpenFerry: (() -> Unit)? = null,
+    cipherBeamOn: Boolean = false,
+    onOpenCipherBeam: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -120,28 +120,28 @@ fun FolderTabBar(
                 color = SkyAccent
             )
         }
-        if (onOpenFerry != null) {
-            val accent = if (ferryOn) Color(0xFF4ADE80) else RustAmber
+        if (onOpenCipherBeam != null) {
+            val accent = if (cipherBeamOn) Color(0xFF4ADE80) else RustAmber
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(
-                        if (ferryOn) accent.copy(alpha = 0.16f)
+                        if (cipherBeamOn) accent.copy(alpha = 0.16f)
                         else MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                     .border(
                         1.dp,
-                        if (ferryOn) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
+                        if (cipherBeamOn) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
                         RoundedCornerShape(50)
                     )
-                    .clickable { onOpenFerry() }
+                    .clickable { onOpenCipherBeam() }
                     .padding(horizontal = 9.dp, vertical = 3.5.dp)
             ) {
                 Text(
-                    text = if (ferryOn) "Ferry •" else "Ferry",
+                    text = if (cipherBeamOn) "Beam •" else "Beam",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (ferryOn) accent else MaterialTheme.colorScheme.onSurface
+                    color = if (cipherBeamOn) accent else MaterialTheme.colorScheme.onSurface
                 )
             }
         }

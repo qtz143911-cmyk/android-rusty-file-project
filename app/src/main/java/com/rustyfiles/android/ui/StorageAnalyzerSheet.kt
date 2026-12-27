@@ -146,15 +146,15 @@ fun AnalyzerBottomLeftDock(
 }
 
 /**
- * Separate modern Canvas API Ferry Local Transfer dock button next to the Analyzer dock.
+ * Separate modern Canvas API CipherBeam Wi-Fi Direct dock button next to the Analyzer dock.
  */
 @Composable
-fun FerryBottomDockButton(
-    ferryOn: Boolean,
+fun CipherBeamBottomDockButton(
+    cipherBeamOn: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "ferry_pulse")
+    val inf = rememberInfiniteTransition(label = "cb_pulse")
     val pulse by inf.animateFloat(
         initialValue = 0.35f,
         targetValue = 1.0f,
@@ -162,7 +162,7 @@ fun FerryBottomDockButton(
             animation = tween(1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "ferry_wave_alpha"
+        label = "cb_wave_alpha"
     )
     Row(
         modifier = modifier
@@ -175,7 +175,7 @@ fun FerryBottomDockButton(
             .clip(RoundedCornerShape(22.dp))
             .background(
                 Brush.horizontalGradient(
-                    colors = if (ferryOn) listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
+                    colors = if (cipherBeamOn) listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
                     else listOf(Color(0xFF334155), Color(0xFF475569))
                 )
             )
@@ -194,20 +194,20 @@ fun FerryBottomDockButton(
             val maxR = size.minDimension / 2f
             drawCircle(color = Color.White, radius = maxR * 0.22f, center = c)
             drawCircle(
-                color = Color.White.copy(alpha = if (ferryOn) pulse else 0.55f),
+                color = Color.White.copy(alpha = if (cipherBeamOn) pulse else 0.55f),
                 radius = maxR * 0.54f,
                 center = c,
                 style = Stroke(width = 1.6.dp.toPx())
             )
             drawCircle(
-                color = Color.White.copy(alpha = if (ferryOn) (1.25f - pulse).coerceIn(0.25f, 0.85f) else 0.35f),
+                color = Color.White.copy(alpha = if (cipherBeamOn) (1.25f - pulse).coerceIn(0.25f, 0.85f) else 0.35f),
                 radius = maxR * 0.88f,
                 center = c,
                 style = Stroke(width = 1.2.dp.toPx())
             )
         }
         Text(
-            text = if (ferryOn) "Ferry ON" else "Ferry",
+            text = if (cipherBeamOn) "Beam ON" else "Beam",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,

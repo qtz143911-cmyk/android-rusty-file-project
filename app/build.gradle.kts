@@ -73,6 +73,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
+    // CipherBeam v2.2 native E2EE multi-lane transfer module (replaces Ferry)
+    implementation(project(":cipherbeam"))
+
     // JNA runtime required by UniFFI-generated Kotlin bindings (rf_android_ffi.kt)
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 
