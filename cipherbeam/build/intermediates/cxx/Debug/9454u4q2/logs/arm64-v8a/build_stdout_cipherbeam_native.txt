@@ -1,2 +1,0 @@
-ninja: Entering directory `/home/antigravity/android-rusty-file-project/cipherbeam/.cxx/Debug/9454u4q2/arm64-v8a'
-ninja: no work to do.
