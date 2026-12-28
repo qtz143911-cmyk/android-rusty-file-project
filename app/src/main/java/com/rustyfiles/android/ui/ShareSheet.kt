@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rustyfiles.android.network.NearbyShareManager
 import com.rustyfiles.android.toolbox.ToolboxEngine
 import com.rustyfiles.android.utils.ShareManager
 import com.rustyfiles.android.utils.SharePlatform
@@ -58,7 +59,7 @@ private data class ShareEntryNode(
 @Composable
 fun ShareItemsDialog(
     targets: List<File>,
-    onSendWithCipherBeam: ((File) -> Unit)? = null,
+    onSendWithNearby: ((List<File>) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -316,85 +317,90 @@ fun ShareItemsDialog(
                     }
                 }
 
-                // CipherBeam • Wi-Fi Direct Sharing (direct for single file, auto-ZIP for multiple/folders)
-                if (onSendWithCipherBeam != null) {
-                    var cipherBeamPreparing by remember { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
-                                )
+                // Android Original Nearby Share / Quick Share (direct multi-file or ZIP for folders)
+                var nearbyPreparing by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF0284C7), Color(0xFF0D9488))
                             )
-                            .clickable(enabled = busyPlatform == null && !cipherBeamPreparing) {
-                                if (effectiveTargets.isEmpty()) {
-                                    Toast.makeText(context, "Select at least one folder or file", Toast.LENGTH_SHORT).show()
-                                    return@clickable
-                                }
-                                if (effectiveTargets.size == 1 && effectiveTargets.first().isFile && !shareAsZip) {
-                                    onSendWithCipherBeam(effectiveTargets.first())
-                                } else {
-                                    cipherBeamPreparing = true
-                                    scope.launch {
-                                        val zipFile = withContext(Dispatchers.IO) {
-                                            runCatching {
+                        )
+                        .clickable(enabled = busyPlatform == null && !nearbyPreparing) {
+                            if (effectiveTargets.isEmpty()) {
+                                Toast.makeText(context, "Select at least one folder or file", Toast.LENGTH_SHORT).show()
+                                return@clickable
+                            }
+                            nearbyPreparing = true
+                            scope.launch {
+                                val filesToSend = if (shareAsZip) {
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            listOf(
                                                 ShareManager.createShareZip(
                                                     cacheDir = context.cacheDir,
                                                     targets = effectiveTargets,
                                                     zipNameHint = ShareManager.buildZipName(effectiveTargets)
                                                 )
-                                            }.getOrNull()
-                                        }
-                                        cipherBeamPreparing = false
-                                        if (zipFile != null) {
-                                            onSendWithCipherBeam(zipFile)
-                                        } else {
-                                            Toast.makeText(context, "Could not prepare ZIP for CipherBeam", Toast.LENGTH_SHORT).show()
-                                        }
+                                            )
+                                        }.getOrDefault(emptyList())
                                     }
+                                } else {
+                                    resolvedFiles
+                                }
+                                nearbyPreparing = false
+                                if (filesToSend.isEmpty()) {
+                                    Toast.makeText(context, "No files found inside selected folder(s)", Toast.LENGTH_SHORT).show()
+                                    return@launch
+                                }
+                                if (onSendWithNearby != null) {
+                                    onSendWithNearby(filesToSend)
+                                } else {
+                                    val res = NearbyShareManager.sendFiles(context, filesToSend, preferDirectNearby = true)
+                                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                    if (res.launched) onDismiss()
                                 }
                             }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (cipherBeamPreparing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                            } else {
-                                Text("((•))", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                            }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "CipherBeam • Wi-Fi Direct Sharing",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (nearbyPreparing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
                                 color = Color.White
                             )
-                            Text(
-                                text = if (cipherBeamPreparing) "Packing ZIP for CipherBeam..."
-                                else if (effectiveTargets.size == 1 && effectiveTargets.first().isFile && !shareAsZip)
-                                    "Send direct over Wi-Fi / LAN with SHA-256"
-                                else "Send as ZIP over Wi-Fi / LAN with SHA-256",
-                                fontSize = 10.sp,
-                                color = Color.White.copy(alpha = 0.88f)
-                            )
+                        } else {
+                            Text("((•))", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                         }
-                        Text("→", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Nearby Share • Quick Share",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = if (nearbyPreparing) "Preparing files for Quick Share..."
+                            else if (shareAsZip) "Send as ZIP via original Android Quick Share"
+                            else "Send directly via original Android Quick Share",
+                            fontSize = 10.sp,
+                            color = Color.White.copy(alpha = 0.88f)
+                        )
+                    }
+                    Text("→", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
 
                 // Platform picker grid (WhatsApp, WA Biz, Instagram, Telegram, Gmail, Drive, Bluetooth, More)

@@ -60,235 +60,137 @@ private data class HomeToolShortcut(
 @Composable
 fun HomeDashboardScreen(
     primaryVolume: StorageVolumeInfo?,
+    volumes: List<StorageVolumeInfo> = emptyList(),
     scanSummary: CategoryScanSummary,
     onOpenSettings: () -> Unit,
     onSearchClick: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenVolume: (StorageVolumeInfo) -> Unit = { onOpenStorage() },
     onOpenFolder: (String) -> Unit,
     onOpenCategory: (MediaCategory) -> Unit,
     onOpenClean: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenToolbox: () -> Unit,
-    onOpenCipherBeam: () -> Unit,
+    onOpenNearbyShare: () -> Unit,
     onOpenScanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val rootPath = primaryVolume?.rootPath ?: "/storage/emulated/0"
-    val total = primaryVolume?.totalBytes ?: 0L
-    val used = primaryVolume?.usedBytes ?: 0L
-    val free = primaryVolume?.freeBytes ?: 0L
-    val targetRatio = if (total > 0L) (used.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-    val animatedRatio by animateFloatAsState(
-        targetValue = targetRatio,
-        animationSpec = tween(durationMillis = 700),
-        label = "home_wavy_storage"
-    )
-    val usedPct = (targetRatio * 100f).toInt()
+    val limeAccent = Color(0xFFDCFA63)
+    val textDark = Color(0xFF142B16)
+    val internalVol = volumes.firstOrNull { it.kind == com.rustyfiles.android.storage.VolumeKind.INTERNAL }
+        ?: primaryVolume
+    val externalVol = volumes.firstOrNull { it.kind != com.rustyfiles.android.storage.VolumeKind.INTERNAL }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Expressive Pill (Refined Original) Internal Storage Card
-        val freeGbWhole = (free / (1024.0 * 1024.0 * 1024.0)).toInt().coerceAtLeast(0)
-        val totalGbWhole = (total / (1024.0 * 1024.0 * 1024.0)).toInt().coerceAtLeast(0)
-        val limeAccent = Color(0xFFDCFA63)
-        val forestDark = Color(0xFF1A3D1C)
-        val forestTrack = Color(0xFF112713)
-        val textDark = Color(0xFF142B16)
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(forestDark)
-                .clickable { onOpenStorage() }
-        ) {
-            // Subtle lighter green organic corner circle accent
-            Canvas(modifier = Modifier.matchParentSize()) {
-                drawCircle(
-                    color = Color(0xFF28582B),
-                    radius = size.height * 0.56f,
-                    center = Offset(size.width * 0.86f, size.height * 0.10f)
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+        // Side-by-side 50-50 Internal + External Storage cards with Used & Remaining
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Top row: INTERNAL STORAGE + used/total on left, rounded FREE GB badge on right
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = (primaryVolume?.label ?: "Internal Storage").uppercase(Locale.US),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            color = Color(0xFFC5E88D)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = formatCompactGb(used),
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "of ${totalGbWhole} GB",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFF9EC09F),
-                                modifier = Modifier.padding(bottom = 5.dp)
-                            )
-                        }
-                    }
+                HomeStorageSplitCard(
+                    badge = "INTERNAL",
+                    volume = internalVol,
+                    isInternal = true,
+                    bgColor = Color(0xFF1A3D1C),
+                    circleColor = Color(0xFF28582B),
+                    trackColor = Color(0xFF112713),
+                    accentColor = limeAccent,
+                    labelColor = Color(0xFFC5E88D),
+                    mutedColor = Color(0xFF9EC09F),
+                    onClick = {
+                        if (internalVol != null) onOpenVolume(internalVol) else onOpenStorage()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
 
-                    // Rounded badge showing free GB
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF2E5F32).copy(alpha = 0.85f))
-                            .border(1.dp, Color(0xFF47824B), RoundedCornerShape(18.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "$freeGbWhole",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = limeAccent,
-                            lineHeight = 22.sp
-                        )
-                        Text(
-                            text = "GB FREE",
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            color = Color.White
-                        )
+                if (externalVol != null) {
+                    val extBadge = if (externalVol.kind == com.rustyfiles.android.storage.VolumeKind.SD_CARD) {
+                        "SD CARD"
+                    } else {
+                        "EXTERNAL"
                     }
-                }
-
-                // Pill progress bar with dark indicator dot near the end of fill
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(50))
-                    ) {
-                        val h = size.height
-                        val w = size.width
-                        val radius = CornerRadius(h / 2f, h / 2f)
-                        drawRoundRect(
-                            color = forestTrack,
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = radius
-                        )
-                        val fillFraction = animatedRatio.coerceIn(0f, 1f)
-                        val minFillPx = h * 1.15f
-                        val fillW = (w * fillFraction).coerceAtLeast(if (used > 0L) minFillPx else 0f)
-                        if (fillW > 0f) {
-                            drawRoundRect(
-                                color = limeAccent,
-                                topLeft = Offset.Zero,
-                                size = Size(fillW, h),
-                                cornerRadius = radius
-                            )
-                            val dotX = (fillW - h * 0.52f).coerceAtLeast(h * 0.5f)
-                            drawCircle(
-                                color = textDark,
-                                radius = h * 0.19f,
-                                center = Offset(dotX, h / 2f)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "0 GB",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF91B493)
-                        )
-                        Text(
-                            text = "$usedPct% used",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = limeAccent
-                        )
-                        Text(
-                            text = "$totalGbWhole GB",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF91B493)
-                        )
-                    }
-                }
-
-                // Full-width bright lime pill CTA button with lightning bolt icon
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(limeAccent)
-                        .clickable { onOpenClean() },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Canvas(modifier = Modifier.size(16.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        val bolt = Path().apply {
-                            moveTo(w * 0.58f, h * 0.08f)
-                            lineTo(w * 0.16f, h * 0.56f)
-                            lineTo(w * 0.48f, h * 0.56f)
-                            lineTo(w * 0.40f, h * 0.92f)
-                            lineTo(w * 0.84f, h * 0.42f)
-                            lineTo(w * 0.52f, h * 0.42f)
-                            close()
-                        }
-                        drawPath(
-                            path = bolt,
-                            color = textDark,
-                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                    }
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = "Free up space",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textDark
+                    HomeStorageSplitCard(
+                        badge = extBadge,
+                        volume = externalVol,
+                        isInternal = false,
+                        bgColor = Color(0xFF0F3544),
+                        circleColor = Color(0xFF164E63),
+                        trackColor = Color(0xFF0A242E),
+                        accentColor = Color(0xFF38BDF8),
+                        labelColor = Color(0xFF7DD3FC),
+                        mutedColor = Color(0xFF93C5D6),
+                        onClick = { onOpenVolume(externalVol) },
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    // Placeholder card so External / SD Card slot is always visible on Home
+                    HomeStorageSplitCard(
+                        badge = "SD CARD",
+                        volume = null,
+                        isInternal = false,
+                        bgColor = MaterialTheme.colorScheme.surfaceContainer,
+                        circleColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        accentColor = Color(0xFF64748B),
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        onClick = onOpenStorage,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
+
+            // Full-width bright lime pill CTA button with lightning bolt icon
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(limeAccent)
+                    .clickable { onOpenClean() },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Canvas(modifier = Modifier.size(15.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val bolt = Path().apply {
+                        moveTo(w * 0.58f, h * 0.08f)
+                        lineTo(w * 0.16f, h * 0.56f)
+                        lineTo(w * 0.48f, h * 0.56f)
+                        lineTo(w * 0.40f, h * 0.92f)
+                        lineTo(w * 0.84f, h * 0.42f)
+                        lineTo(w * 0.52f, h * 0.42f)
+                        close()
+                    }
+                    drawPath(
+                        path = bolt,
+                        color = textDark,
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+                Spacer(Modifier.size(7.dp))
+                Text(
+                    text = "Free up space",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textDark
+                )
+            }
         }
 
-        // Categories (3-column expressive pastel shaped cards)
+        // Categories (compact 3-column expressive pastel shaped cards)
         Text(
             text = "Categories",
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -303,7 +205,7 @@ fun HomeDashboardScreen(
             MediaCategory.APKS
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val tiles: List<@Composable (Modifier) -> Unit> = buildList {
                 categoryOrder.forEach { cat ->
                     val count = scanSummary.stats[cat]?.count ?: 0L
@@ -338,7 +240,7 @@ fun HomeDashboardScreen(
             tiles.chunked(3).forEach { rowTiles ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     rowTiles.forEach { tile ->
                         tile(Modifier.weight(1f))
@@ -353,7 +255,7 @@ fun HomeDashboardScreen(
         // Tools (4-column circular pastel icon buttons)
         Text(
             text = "Tools",
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -362,7 +264,7 @@ fun HomeDashboardScreen(
             HomeToolShortcut("Clean up", Color(0xFF7CE0CE), "CLEAN", onOpenClean),
             HomeToolShortcut("Vault", Color(0xFFC4B5FD), "VAULT", onOpenVault),
             HomeToolShortcut("Toolbox", Color(0xFFF9A8B8), "TOOLBOX", onOpenToolbox),
-            HomeToolShortcut("Nearby", Color(0xFFCBE658), "NEARBY", onOpenCipherBeam),
+            HomeToolShortcut("Nearby", Color(0xFF7DD3FC), "NEARBY", onOpenNearbyShare),
             HomeToolShortcut("Browse", Color(0xFF93C5FD), "BROWSE", onOpenStorage),
             HomeToolShortcut("Scan", Color(0xFFFCD36D), "SCAN", onOpenScanner),
             HomeToolShortcut("Settings", Color(0xFFFCA58A), "SETTINGS", onOpenSettings),
@@ -414,6 +316,175 @@ fun HomeDashboardScreen(
 }
 
 @Composable
+private fun HomeStorageSplitCard(
+    badge: String,
+    volume: StorageVolumeInfo?,
+    isInternal: Boolean,
+    bgColor: Color,
+    circleColor: Color,
+    trackColor: Color,
+    accentColor: Color,
+    labelColor: Color,
+    mutedColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val total = volume?.totalBytes ?: 0L
+    val used = volume?.usedBytes ?: 0L
+    val free = volume?.freeBytes ?: 0L
+    val targetRatio = if (total > 0L) (used.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+    val animatedRatio by animateFloatAsState(
+        targetValue = targetRatio,
+        animationSpec = tween(durationMillis = 700),
+        label = "home_split_storage_${badge}"
+    )
+    val usedPct = (targetRatio * 100f).toInt()
+    val hasVolume = volume != null && total > 0L
+    val titleColor = if (hasVolume) Color.White else MaterialTheme.colorScheme.onSurface
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+                color = circleColor,
+                radius = size.height * 0.58f,
+                center = Offset(size.width * 0.90f, size.height * 0.08f)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 13.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = badge,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                    color = labelColor,
+                    maxLines = 1
+                )
+                if (hasVolume) {
+                    Text(
+                        text = "$usedPct%",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                }
+            }
+
+            if (hasVolume) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = formatCompactGb(used),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = titleColor,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Used • of ${formatWholeGb(total)}",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = mutedColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Remaining / Free clearly highlighted
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(trackColor.copy(alpha = 0.65f))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Free",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = mutedColor
+                    )
+                    Text(
+                        text = formatCompactGb(free),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accentColor,
+                        maxLines = 1
+                    )
+                }
+
+                // Compact pill progress bar
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                ) {
+                    val h = size.height
+                    val w = size.width
+                    val radius = CornerRadius(h / 2f, h / 2f)
+                    drawRoundRect(color = trackColor, size = size, cornerRadius = radius)
+                    val fillW = (w * animatedRatio.coerceIn(0f, 1f)).coerceAtLeast(if (used > 0L) h else 0f)
+                    if (fillW > 0f) {
+                        drawRoundRect(color = accentColor, size = Size(fillW, h), cornerRadius = radius)
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Not inserted",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = titleColor.copy(alpha = 0.72f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (isInternal) "No storage detected" else "Insert external SD",
+                        fontSize = 9.5.sp,
+                        color = mutedColor,
+                        maxLines = 1
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(trackColor.copy(alpha = 0.65f))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Free", fontSize = 9.sp, color = mutedColor)
+                    Text("—", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = mutedColor)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(trackColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExpressiveCategoryTile(
     title: String,
     countText: String?,
@@ -425,15 +496,15 @@ private fun ExpressiveCategoryTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 14.dp),
+            .padding(horizontal = 6.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
-            modifier = Modifier.size(54.dp),
+            modifier = Modifier.size(40.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -503,7 +574,7 @@ private fun ExpressiveCategoryTile(
 
         Text(
             text = title,
-            fontSize = 12.5.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -512,7 +583,7 @@ private fun ExpressiveCategoryTile(
         if (countText != null) {
             Text(
                 text = countText,
-                fontSize = 11.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -526,16 +597,16 @@ private fun CategoryTileGlyph(key: String, tint: Color) {
         "PDFS" -> {
             Box(
                 modifier = Modifier
-                    .border(1.5.dp, tint, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .border(1.3.dp, tint, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
             ) {
-                Text("PDF", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = tint)
+                Text("PDF", fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold, color = tint)
             }
         }
-        "AUDIO" -> Text("♪", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = tint)
-        "DOWNLOADS" -> Text("↓", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = tint)
+        "AUDIO" -> Text("♪", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tint)
+        "DOWNLOADS" -> Text("↓", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = tint)
         else -> {
-            Canvas(modifier = Modifier.size(20.dp)) {
+            Canvas(modifier = Modifier.size(16.dp)) {
                 val w = size.width
                 val h = size.height
                 val s = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)

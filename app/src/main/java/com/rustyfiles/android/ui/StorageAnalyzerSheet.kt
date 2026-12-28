@@ -146,37 +146,35 @@ fun AnalyzerBottomLeftDock(
 }
 
 /**
- * Separate modern Canvas API CipherBeam Wi-Fi Direct dock button next to the Analyzer dock.
+ * Separate modern Canvas API Nearby Share / Quick Share dock button next to the Analyzer dock.
  */
 @Composable
-fun CipherBeamBottomDockButton(
-    cipherBeamOn: Boolean,
+fun NearbyShareBottomDockButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "cb_pulse")
+    val inf = rememberInfiniteTransition(label = "nearby_pulse")
     val pulse by inf.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.40f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
+            animation = tween(1500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "cb_wave_alpha"
+        label = "nearby_wave_alpha"
     )
     Row(
         modifier = modifier
             .shadow(
                 elevation = 10.dp,
                 shape = RoundedCornerShape(22.dp),
-                ambientColor = Color(0xFFF59E0B).copy(alpha = 0.35f),
-                spotColor = Color(0xFFEA580C).copy(alpha = 0.40f)
+                ambientColor = Color(0xFF0284C7).copy(alpha = 0.35f),
+                spotColor = Color(0xFF0D9488).copy(alpha = 0.40f)
             )
             .clip(RoundedCornerShape(22.dp))
             .background(
                 Brush.horizontalGradient(
-                    colors = if (cipherBeamOn) listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
-                    else listOf(Color(0xFF334155), Color(0xFF475569))
+                    colors = listOf(Color(0xFF0284C7), Color(0xFF0D9488))
                 )
             )
             .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
@@ -194,20 +192,20 @@ fun CipherBeamBottomDockButton(
             val maxR = size.minDimension / 2f
             drawCircle(color = Color.White, radius = maxR * 0.22f, center = c)
             drawCircle(
-                color = Color.White.copy(alpha = if (cipherBeamOn) pulse else 0.55f),
+                color = Color.White.copy(alpha = pulse),
                 radius = maxR * 0.54f,
                 center = c,
                 style = Stroke(width = 1.6.dp.toPx())
             )
             drawCircle(
-                color = Color.White.copy(alpha = if (cipherBeamOn) (1.25f - pulse).coerceIn(0.25f, 0.85f) else 0.35f),
+                color = Color.White.copy(alpha = (1.30f - pulse).coerceIn(0.28f, 0.88f)),
                 radius = maxR * 0.88f,
                 center = c,
                 style = Stroke(width = 1.2.dp.toPx())
             )
         }
         Text(
-            text = if (cipherBeamOn) "Beam ON" else "Beam",
+            text = "Nearby",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
@@ -232,6 +230,8 @@ fun StorageAnalyzerPieDialog(
     loading: Boolean,
     hasClipboard: Boolean,
     clipboardSummary: String?,
+    initialShowVault: Boolean = false,
+    onOpenVaultFolder: (String) -> Unit = {},
     onDrillDown: (String) -> Unit,
     onNavigateUp: () -> Unit,
     onOpenFile: (File) -> Unit,
@@ -243,8 +243,9 @@ fun StorageAnalyzerPieDialog(
     onRescan: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var showVaultExtra by remember(initialShowVault) { mutableStateOf(initialShowVault) }
     val rootPath = volume?.rootPath ?: currentPath
-    val canGoUp = currentPath.isNotBlank() && currentPath != rootPath
+    val canGoUp = !showVaultExtra && currentPath.isNotBlank() && currentPath != rootPath
     var selectedPaths by remember(currentPath, result) { mutableStateOf<Set<String>>(emptySet()) }
 
     fun toggleSelect(path: String) {
@@ -312,20 +313,23 @@ fun StorageAnalyzerPieDialog(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = File(currentPath).name.ifBlank { volume?.label ?: "Storage Analyzer" },
+                        text = if (showVaultExtra) "Vault (Extra)"
+                        else File(currentPath).name.ifBlank { volume?.label ?: "Storage Analyzer" },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = result?.engineUsed ?: "Scanning storage...",
+                        text = if (showVaultExtra) "Private hidden storage • PIN protected"
+                        else result?.engineUsed ?: "Scanning storage...",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isRust) Color(0xFF10B981) else Color(0xFFF59E0B)
+                        color = if (showVaultExtra) Color(0xFF7C3AED)
+                        else if (isRust) Color(0xFF10B981) else Color(0xFFF59E0B)
                     )
                 }
-                if (selectedPaths.isNotEmpty()) {
+                if (!showVaultExtra && selectedPaths.isNotEmpty()) {
                     Text(
                         text = "${selectedPaths.size} sel",
                         fontSize = 10.5.sp,
@@ -344,6 +348,47 @@ fun StorageAnalyzerPieDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Module Tabs: Storage Analyzer | Vault (Extra)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(false to "Storage Analyzer", true to "Vault (Extra)").forEach { (isVaultTab, label) ->
+                        val active = showVaultExtra == isVaultTab
+                        val tabBg = if (isVaultTab) Color(0xFF7C3AED) else Color(0xFF0891B2)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (active) tabBg else Color.Transparent)
+                                .clickable { showVaultExtra = isVaultTab }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (showVaultExtra) {
+                    VaultDashboardScreen(
+                        embedded = true,
+                        onOpenVaultFolder = { vaultPath ->
+                            onDismiss()
+                            onOpenVaultFolder(vaultPath)
+                        }
+                    )
+                } else {
                 // Internal Storage / SD Card Switcher
                 val showVolumes = if (volumes.isNotEmpty()) volumes else listOfNotNull(volume)
                 if (showVolumes.isNotEmpty()) {
@@ -715,11 +760,14 @@ fun StorageAnalyzerPieDialog(
                         )
                     }
                 }
+                }
             }
         },
         confirmButton = {
-            OutlinedButton(enabled = !loading, onClick = onRescan) {
-                Text("Rescan")
+            if (!showVaultExtra) {
+                OutlinedButton(enabled = !loading, onClick = onRescan) {
+                    Text("Rescan")
+                }
             }
         },
         dismissButton = {

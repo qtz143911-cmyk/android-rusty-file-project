@@ -47,12 +47,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 enum class AppTab(val label: String, val accentColor: Color) {
-    HOME("Home", Color(0xFF5451E6)),
-    BROWSE("Browse", Color(0xFF2563EB)),
-    CLEAN("Clean", Color(0xFF10C98F)),
-    VAULT("Vault", Color(0xFF7C3AED)),
-    TOOLS("Tools", Color(0xFFF59E0B))
+    HOME("Home", Color(0xFFA5B4FC)),
+    BROWSE("Browse", Color(0xFF7DD3FC)),
+    CLEAN("Clean", Color(0xFF34D399)),
+    ANALYZE("Analyze", Color(0xFF67E8F9)),
+    VAULT("Vault", Color(0xFFC4B5FD)),
+    TOOLS("Tools", Color(0xFFFCD34D))
 }
+
+private val BOTTOM_DOCK_TABS = listOf(
+    AppTab.HOME,
+    AppTab.BROWSE,
+    AppTab.CLEAN,
+    AppTab.ANALYZE,
+    AppTab.TOOLS
+)
 
 @Composable
 fun AppBottomNavBar(
@@ -60,10 +69,14 @@ fun AppBottomNavBar(
     onSelectTab: (AppTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val barBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
-    val barBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFE5E7EB)
-    val inactiveTint = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val barBrush = Brush.horizontalGradient(
+        colors = listOf(
+            Color(0xFF0F172A), // Deep slate navy
+            Color(0xFF1E1B4B)  // Deep midnight indigo
+        )
+    )
+    val barBorder = Color(0xFFCBD5E1).copy(alpha = 0.24f)
+    val inactiveTint = Color(0xFFCBD5E1)
     val cleanSelected = activeTab == AppTab.CLEAN
     val cleanScale by animateFloatAsState(
         targetValue = if (cleanSelected) 1.07f else 1f,
@@ -83,26 +96,26 @@ fun AppBottomNavBar(
             .padding(horizontal = 16.dp)
             .padding(bottom = 10.dp)
     ) {
-        // Floating pill bar container (leaves 20.dp top headroom for elevated Clean action)
+        // Floating dual-tone dark pill bar container (leaves 20.dp top headroom for elevated Clean action)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 20.dp)
                 .height(68.dp)
                 .shadow(
-                    elevation = if (isDark) 10.dp else 14.dp,
+                    elevation = 14.dp,
                     shape = RoundedCornerShape(26.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f)
+                    ambientColor = Color(0xFF0F172A).copy(alpha = 0.55f),
+                    spotColor = Color(0xFF312E81).copy(alpha = 0.45f)
                 )
                 .clip(RoundedCornerShape(26.dp))
-                .background(barBg)
+                .background(barBrush)
                 .border(1.dp, barBorder, RoundedCornerShape(26.dp))
                 .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppTab.entries.forEach { tab ->
+            BOTTOM_DOCK_TABS.forEach { tab ->
                 if (tab == AppTab.CLEAN) {
                     // Reserve center slot; the floating emerald button sits above
                     Column(
@@ -257,6 +270,34 @@ private fun BottomNavGlyph(tab: AppTab, tint: Color, filled: Boolean) {
                 drawLine(tint, Offset(w * 0.38f, h * 0.62f), Offset(w * 0.38f, h * 0.82f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.50f, h * 0.62f), Offset(w * 0.50f, h * 0.82f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.62f, h * 0.62f), Offset(w * 0.62f, h * 0.82f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+            }
+            AppTab.ANALYZE -> {
+                val inset = w * 0.13f
+                val arcSize = Size(w - inset * 2f, h - inset * 2f)
+                val sw = Stroke(width = w * 0.12f, cap = StrokeCap.Round)
+                drawArc(
+                    color = tint,
+                    startAngle = -90f,
+                    sweepAngle = if (filled) 220f else 195f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = sw
+                )
+                drawArc(
+                    color = tint.copy(alpha = if (filled) 0.55f else 0.45f),
+                    startAngle = 148f,
+                    sweepAngle = 98f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = sw
+                )
+                drawCircle(
+                    color = tint,
+                    radius = w * 0.08f,
+                    center = Offset(w * 0.5f, h * 0.5f)
+                )
             }
             AppTab.VAULT -> {
                 val p = Path().apply {

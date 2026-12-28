@@ -42,6 +42,7 @@ import java.security.MessageDigest
 @Composable
 fun VaultDashboardScreen(
     onOpenVaultFolder: (String) -> Unit,
+    embedded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -59,21 +60,31 @@ fun VaultDashboardScreen(
         }
     }
 
-    Column(
-        modifier = modifier
+    val containerModifier = if (embedded) {
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+    } else {
+        modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp)
+    }
+
+    Column(
+        modifier = containerModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(if (embedded) 12.dp else 16.dp)
     ) {
-        Text(
-            text = "Vault",
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (!embedded) {
+            Text(
+                text = "Vault",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         Box(
             modifier = Modifier

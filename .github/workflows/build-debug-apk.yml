@@ -117,11 +117,9 @@ jobs:
           echo "=== Packaged lib/arm64-v8a/*.so inside app-debug.apk ==="
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/"
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/librf_android_ffi.so"
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libcipherbeam_native.so"
-          echo "=== Verified native libs in app-release.apk ==="
+          echo "=== Verified librf_android_ffi.so in app-release.apk ==="
           unzip -l app/build/outputs/apk/release/app-release.apk | grep -q "lib/arm64-v8a/librf_android_ffi.so"
-          unzip -l app/build/outputs/apk/release/app-release.apk | grep -q "lib/arm64-v8a/libcipherbeam_native.so"
-          echo "SUCCESS: Both librf_android_ffi.so and libcipherbeam_native.so are bundled in both APKs!"
+          echo "SUCCESS: Native Rust engine (librf_android_ffi.so) is bundled in both APKs!"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

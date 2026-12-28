@@ -52,7 +52,7 @@ fun FullSettingsScreen(
     onChangeFolderSize: (Float) -> Unit,
     onChangeFontScale: (Float) -> Unit,
     onToggleGridViewDefault: (Boolean) -> Unit,
-    onOpenCipherBeam: () -> Unit,
+    onOpenNearbyShare: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -315,20 +315,20 @@ fun FullSettingsScreen(
             Switch(checked = gridViewDefault, onCheckedChange = onToggleGridViewDefault)
         }
 
-        // CipherBeam entry
+        // Nearby Share / Quick Share entry
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable { onOpenCipherBeam() }
+                .clickable { onOpenNearbyShare() }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("CipherBeam • Wi-Fi Direct", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp)
+                Text("Nearby Share • Quick Share", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp)
                 Text(
-                    "Send files directly over Wi-Fi with SHA-256 verification",
+                    "Send & receive files using Android's original Quick Share",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

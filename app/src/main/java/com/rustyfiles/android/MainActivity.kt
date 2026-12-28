@@ -94,6 +94,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -106,7 +107,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.TextStyle
-import com.cipherbeam.CipherBeamManager
+import com.rustyfiles.android.network.NearbyShareManager
 import com.rustyfiles.android.storage.CleanerModule
 import com.rustyfiles.android.storage.CleanerScanResult
 import com.rustyfiles.android.storage.DirectoryAnalysis
@@ -122,9 +123,10 @@ import com.rustyfiles.android.storage.VolumeAnalysis
 import com.rustyfiles.android.storage.VolumeKind
 import com.rustyfiles.android.ui.AppCardRadius
 import com.rustyfiles.android.ui.BrowserTab
-import com.rustyfiles.android.ui.CipherBeamDialogContent
+import com.rustyfiles.android.ui.NearbyShareDialogContent
 import com.rustyfiles.android.ui.FileBadgeIcon
 import com.rustyfiles.android.ui.FileThumbnailOrBadge
+import com.rustyfiles.android.ui.FloatingFileActionWindow
 import com.rustyfiles.android.ui.FolderColorOptions
 import com.rustyfiles.android.ui.FolderGlyph
 import com.rustyfiles.android.ui.FolderTabBar
@@ -138,7 +140,7 @@ import com.rustyfiles.android.ui.SkyDeep
 import com.rustyfiles.android.ui.categorizeFile
 import com.rustyfiles.android.ui.dualToneGradient
 import com.rustyfiles.android.ui.AnalyzerBottomLeftDock
-import com.rustyfiles.android.ui.CipherBeamBottomDockButton
+import com.rustyfiles.android.ui.NearbyShareBottomDockButton
 import com.rustyfiles.android.ui.AppBottomNavBar
 import com.rustyfiles.android.ui.RefinedTopDock
 import com.rustyfiles.android.ui.ShareItemsDialog
@@ -250,22 +252,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick++
-        handleQrDeepLink(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleQrDeepLink(intent)
-    }
-
-    private fun handleQrDeepLink(incoming: Intent?) {
-        val data = incoming?.dataString ?: return
-        if (data.startsWith("cipherbeam://")) {
-            CipherBeamManager.init(this)
-            CipherBeamManager.connectByQrText(data)
-            incoming.data = null
-        }
     }
 }
 
@@ -321,17 +307,15 @@ private fun RustyFilesScreen(
         tabs = tabs.map { if (it.id == activeTabId) it.copy(path = currentPath) else it }
     }
 
-    // Initialize CipherBeam Wi-Fi Direct module once
+    // Initialize Nearby Share provider lookup once
     LaunchedEffect(Unit) {
-        CipherBeamManager.init(context)
+        NearbyShareManager.refreshState(context)
     }
-    val cipherBeamEnabled by CipherBeamManager.enabled.collectAsState()
-    val cipherBeamIncoming by CipherBeamManager.incomingRequest.collectAsState()
 
     var pinnedPaths by remember { mutableStateOf(TagsAndPinsStore.loadPins(context)) }
 
-    var showCipherBeamDialog by remember { mutableStateOf(false) }
-    var cipherBeamSendTarget by remember { mutableStateOf<File?>(null) }
+    var showNearbyDialog by remember { mutableStateOf(false) }
+    var nearbySendTarget by remember { mutableStateOf<File?>(null) }
 
     var showHidden by remember { mutableStateOf(false) }
     var sortAsc by remember { mutableStateOf(true) }
@@ -414,6 +398,19 @@ private fun RustyFilesScreen(
         scope.launch {
             val res = withContext(Dispatchers.IO) { StorageAnalyzer.analyzeDirectory(targetPath) }
             analyzerDirResult = res
+            analyzerLoading = false
+        }
+    }
+    var analyzerOpenVault by remember { mutableStateOf(false) }
+    val openStorageAnalyzer: () -> Unit = {
+        val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
+        val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
+        analyzerVolume = initialVol
+        showAnalyzer = true
+        if (initialVol != null) {
+            loadAnalyzerPath(initialVol.rootPath)
+        } else {
+            analyzerDirResult = null
             analyzerLoading = false
         }
     }
@@ -571,143 +568,135 @@ private fun RustyFilesScreen(
         bottomBar = {
             if (!showSettings && activeCategory == null && granted) {
                 Column {
-                    AnimatedVisibility(
-                        visible = activeTab == AppTab.BROWSE && (browseSelectMode || browseSelectedPaths.isNotEmpty())
-                    ) {
-                        val allCurrentPaths = remember(rows, currentPath) {
-                            rows.map { File(currentPath, it.name).absolutePath }.toSet()
-                        }
-                        val allCurrentSelected = allCurrentPaths.isNotEmpty() && allCurrentPaths.all { it in browseSelectedPaths }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            tonalElevation = 4.dp,
-                            shadowElevation = 6.dp
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "${browseSelectedPaths.size} selected (across folders)",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(
-                                            text = if (allCurrentSelected) "Deselect folder" else "Select all here",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.clickable {
-                                                browseSelectedPaths = if (allCurrentSelected) {
-                                                    browseSelectedPaths - allCurrentPaths
-                                                } else {
-                                                    browseSelectedPaths + allCurrentPaths
+                    // Floating Action Menu Window (auto-opens on selection or clipboard ready for Cut/Copy/Move/Paste/Perm Delete)
+                    val isBrowseSelecting = activeTab == AppTab.BROWSE && (browseSelectMode || browseSelectedPaths.isNotEmpty())
+                    val allCurrentPaths = remember(rows, currentPath) {
+                        rows.map { File(currentPath, it.name).absolutePath }.toSet()
+                    }
+                    val allCurrentSelected = allCurrentPaths.isNotEmpty() && allCurrentPaths.all { it in browseSelectedPaths }
+                    val hasAnyClipboard = clipboard != null || batchClipboardFiles.isNotEmpty()
+                    val clipSummaryText = when {
+                        batchClipboardFiles.isNotEmpty() -> "${batchClipboardFiles.size} item(s) • ${batchClipboardMode.name.lowercase()}"
+                        clipboard != null -> "${clipboard!!.name} • ${clipboard!!.mode.name.lowercase()}"
+                        else -> null
+                    }
+                    val selFilesList = browseSelectedPaths.map { File(it) }.filter { it.exists() }
+                    val destFolderLabel = File(currentPath).name.ifEmpty { activeVolume?.label ?: "Storage" }
+
+                    FloatingFileActionWindow(
+                        visible = isBrowseSelecting || hasAnyClipboard,
+                        selectedCount = browseSelectedPaths.size,
+                        allCurrentSelected = allCurrentSelected,
+                        clipboardSummary = clipSummaryText,
+                        currentDestName = destFolderLabel,
+                        pasteEnabled = !transferActive,
+                        onToggleSelectAll = {
+                            browseSelectedPaths = if (allCurrentSelected) {
+                                browseSelectedPaths - allCurrentPaths
+                            } else {
+                                browseSelectedPaths + allCurrentPaths
+                            }
+                            browseSelectMode = true
+                        },
+                        onCut = {
+                            if (selFilesList.isNotEmpty()) {
+                                batchClipboardFiles = selFilesList
+                                batchClipboardMode = TransferMode.CUT
+                                val first = selFilesList.first()
+                                clipboard = TransferClipboard(
+                                    first.absolutePath,
+                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
+                                    first.isDirectory,
+                                    TransferMode.CUT
+                                )
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                Toast.makeText(context, "Cut ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCopy = {
+                            if (selFilesList.isNotEmpty()) {
+                                batchClipboardFiles = selFilesList
+                                batchClipboardMode = TransferMode.COPY
+                                val first = selFilesList.first()
+                                clipboard = TransferClipboard(
+                                    first.absolutePath,
+                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
+                                    first.isDirectory,
+                                    TransferMode.COPY
+                                )
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                Toast.makeText(context, "Copy ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onMove = {
+                            if (selFilesList.isNotEmpty()) {
+                                batchClipboardFiles = selFilesList
+                                batchClipboardMode = TransferMode.CUT
+                                val first = selFilesList.first()
+                                clipboard = TransferClipboard(
+                                    first.absolutePath,
+                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
+                                    first.isDirectory,
+                                    TransferMode.CUT
+                                )
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                Toast.makeText(context, "Move ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onPaste = {
+                            val batch = batchClipboardFiles
+                            val single = clipboard
+                            if (batch.size > 1) {
+                                val mode = batchClipboardMode
+                                batchClipboardFiles = emptyList()
+                                clipboard = null
+                                scope.launch {
+                                    var ok = 0
+                                    withContext(Dispatchers.IO) {
+                                        batch.forEach { src ->
+                                            if (src.exists()) {
+                                                runCatching {
+                                                    FileTransferManager.executeTransfer(
+                                                        TransferClipboard(src.absolutePath, src.name, src.isDirectory, mode),
+                                                        currentPath
+                                                    )
+                                                    ok++
                                                 }
-                                                browseSelectMode = true
                                             }
-                                        )
-                                        Text(
-                                            text = "Done",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.clickable {
-                                                browseSelectedPaths = emptySet()
-                                                browseSelectMode = false
-                                            }
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val selFiles = browseSelectedPaths.map { File(it) }.filter { it.exists() }
-                                    val actionBtn: @Composable (String, Color, () -> Unit) -> Unit = { label, bg, onClick ->
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (selFiles.isNotEmpty()) bg else bg.copy(alpha = 0.35f))
-                                                .clickable(enabled = selFiles.isNotEmpty()) { onClick() }
-                                                .padding(vertical = 8.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 1
-                                            )
                                         }
                                     }
-                                    actionBtn("Share", Color(0xFF16A34A)) {
-                                        shareTargets = selFiles
-                                    }
-                                    actionBtn("Copy", Color(0xFF2563EB)) {
-                                        batchClipboardFiles = selFiles
-                                        batchClipboardMode = TransferMode.COPY
-                                        val first = selFiles.first()
-                                        clipboard = TransferClipboard(
-                                            first.absolutePath,
-                                            "${selFiles.size} item(s)",
-                                            first.isDirectory,
-                                            TransferMode.COPY
-                                        )
-                                        browseSelectedPaths = emptySet()
-                                        browseSelectMode = false
-                                        Toast.makeText(context, "Copy ready: ${selFiles.size} item(s)", Toast.LENGTH_SHORT).show()
-                                    }
-                                    actionBtn("Cut", Color(0xFF7C3AED)) {
-                                        batchClipboardFiles = selFiles
-                                        batchClipboardMode = TransferMode.CUT
-                                        val first = selFiles.first()
-                                        clipboard = TransferClipboard(
-                                            first.absolutePath,
-                                            "${selFiles.size} item(s)",
-                                            first.isDirectory,
-                                            TransferMode.CUT
-                                        )
-                                        browseSelectedPaths = emptySet()
-                                        browseSelectMode = false
-                                        Toast.makeText(context, "Cut ready: ${selFiles.size} item(s)", Toast.LENGTH_SHORT).show()
-                                    }
-                                    actionBtn("Delete", Color(0xFFDC2626)) {
-                                        confirmBatchDelete = true
-                                    }
+                                    refreshTick++
+                                    Toast.makeText(context, "Pasted $ok/${batch.size} item(s)", Toast.LENGTH_SHORT).show()
                                 }
+                            } else if (single != null) {
+                                batchClipboardFiles = emptyList()
+                                startTransfer(single, currentPath, destFolderLabel)
                             }
+                        },
+                        onPermanentDelete = {
+                            if (selFilesList.isNotEmpty()) {
+                                confirmBatchDelete = true
+                            }
+                        },
+                        onShare = {
+                            if (selFilesList.isNotEmpty()) {
+                                shareTargets = selFilesList
+                            }
+                        },
+                        onClearClipboard = {
+                            clipboard = null
+                            batchClipboardFiles = emptyList()
+                        },
+                        onDoneSelection = {
+                            browseSelectedPaths = emptySet()
+                            browseSelectMode = false
                         }
-                    }
-                    AnimatedVisibility(visible = clipboard != null) {
-                        clipboard?.let { clip ->
-                            ClipboardPasteBar(
-                                clipboard = clip,
-                                destLabel = activeVolume?.label ?: "Storage",
-                                enabled = !transferActive,
-                                onPaste = {
-                                    val label = File(currentPath).name.ifEmpty { activeVolume?.label ?: "destination" }
-                                    startTransfer(clip, currentPath, label)
-                                },
-                                onCancel = { clipboard = null }
-                            )
-                        }
-                    }
-                    // Separate floating Analyzer & CipherBeam docks anchored above the bottom nav bar
+                    )
+
+                    // Floating Nearby Share dock button above the bottom nav bar (Analyze has its own tab in the bottom dock)
                     if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
                         Row(
                             modifier = Modifier
@@ -716,25 +705,10 @@ private fun RustyFilesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AnalyzerBottomLeftDock(
+                            NearbyShareBottomDockButton(
                                 onClick = {
-                                    val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
-                                    val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
-                                    analyzerVolume = initialVol
-                                    showAnalyzer = true
-                                    if (initialVol != null) {
-                                        loadAnalyzerPath(initialVol.rootPath)
-                                    } else {
-                                        analyzerDirResult = null
-                                        analyzerLoading = false
-                                    }
-                                }
-                            )
-                            CipherBeamBottomDockButton(
-                                cipherBeamOn = cipherBeamEnabled,
-                                onClick = {
-                                    cipherBeamSendTarget = null
-                                    showCipherBeamDialog = true
+                                    nearbySendTarget = null
+                                    showNearbyDialog = true
                                 }
                             )
                         }
@@ -754,9 +728,14 @@ private fun RustyFilesScreen(
                     }
                     AppBottomNavBar(
                         activeTab = activeTab,
-                        onSelectTab = {
+                        onSelectTab = { nextTab ->
                             activeCategory = null
-                            activeTab = it
+                            if (nextTab == AppTab.ANALYZE) {
+                                analyzerOpenVault = false
+                                openStorageAnalyzer()
+                            } else {
+                                activeTab = nextTab
+                            }
                         }
                     )
                 }
@@ -806,9 +785,9 @@ private fun RustyFilesScreen(
                 },
                 onChangeFontScale = onChangeFontScale,
                 onToggleGridViewDefault = { gridView = it },
-                onOpenCipherBeam = {
-                    cipherBeamSendTarget = null
-                    showCipherBeamDialog = true
+                onOpenNearbyShare = {
+                    nearbySendTarget = null
+                    showNearbyDialog = true
                 },
                 onBack = { showSettings = false },
                 modifier = Modifier.padding(innerPadding)
@@ -904,6 +883,7 @@ private fun RustyFilesScreen(
         } else if (activeTab == AppTab.HOME) {
             HomeDashboardScreen(
                 primaryVolume = activeVolume,
+                volumes = volumes,
                 scanSummary = categoryScanSummary,
                 onOpenSettings = { showSettings = true },
                 onSearchClick = {
@@ -911,6 +891,13 @@ private fun RustyFilesScreen(
                     deepSearch = true
                 },
                 onOpenStorage = {
+                    activeTab = AppTab.BROWSE
+                },
+                onOpenVolume = { vol ->
+                    activeVolumePath = vol.rootPath
+                    currentPath = vol.rootPath
+                    query = ""
+                    deepSearch = false
                     activeTab = AppTab.BROWSE
                 },
                 onOpenFolder = { folderPath ->
@@ -923,11 +910,14 @@ private fun RustyFilesScreen(
                     activeCategory = cat
                 },
                 onOpenClean = { activeTab = AppTab.CLEAN },
-                onOpenVault = { activeTab = AppTab.VAULT },
+                onOpenVault = {
+                    analyzerOpenVault = true
+                    openStorageAnalyzer()
+                },
                 onOpenToolbox = { activeTab = AppTab.TOOLS },
-                onOpenCipherBeam = {
-                    cipherBeamSendTarget = null
-                    showCipherBeamDialog = true
+                onOpenNearbyShare = {
+                    nearbySendTarget = null
+                    showNearbyDialog = true
                 },
                 onOpenScanner = {
                     try {
@@ -1022,10 +1012,9 @@ private fun RustyFilesScreen(
                         query = ""
                         deepSearch = false
                     },
-                    cipherBeamOn = cipherBeamEnabled,
-                    onOpenCipherBeam = {
-                        cipherBeamSendTarget = null
-                        showCipherBeamDialog = true
+                    onOpenNearby = {
+                        nearbySendTarget = null
+                        showNearbyDialog = true
                     },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
@@ -1265,7 +1254,7 @@ private fun RustyFilesScreen(
         }
     }
 
-    // Item details + Inspector (Thumbnail, Color Tags, Hash, CipherBeam, Recycle Bin)
+    // Item details + Inspector (Thumbnail, Color Tags, Hash, Nearby Share, Recycle Bin)
     selectedItem?.let { item ->
         val fullPath = File(currentPath, item.name).absolutePath
         val isArch = remember(fullPath, item.isDir) { !item.isDir && bridge.isArchive(fullPath) }
@@ -1376,7 +1365,7 @@ private fun RustyFilesScreen(
                     }
                 }
 
-                // Send with CipherBeam & Pin/Recycle Bin quick actions
+                // Send with Nearby Share & Pin/Recycle Bin quick actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1400,14 +1389,14 @@ private fun RustyFilesScreen(
                         Button(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = RustOrange),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
                             onClick = {
-                                cipherBeamSendTarget = File(fullPath)
+                                nearbySendTarget = File(fullPath)
                                 selectedItem = null
-                                showCipherBeamDialog = true
+                                showNearbyDialog = true
                             }
                         ) {
-                            Text("Send with CipherBeam", maxLines = 1, fontSize = 12.sp)
+                            Text("Send via Nearby Share", maxLines = 1, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1520,10 +1509,10 @@ private fun RustyFilesScreen(
     if (shareTargets.isNotEmpty()) {
         ShareItemsDialog(
             targets = shareTargets,
-            onSendWithCipherBeam = { file ->
+            onSendWithNearby = { files ->
                 shareTargets = emptyList()
-                cipherBeamSendTarget = file
-                showCipherBeamDialog = true
+                val res = NearbyShareManager.sendFiles(context, files, preferDirectNearby = true)
+                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
             },
             onDismiss = { shareTargets = emptyList() }
         )
@@ -1961,6 +1950,15 @@ private fun RustyFilesScreen(
             loading = analyzerLoading,
             hasClipboard = hasAnyClip,
             clipboardSummary = clipSummary,
+            initialShowVault = analyzerOpenVault,
+            onOpenVaultFolder = { vaultPath ->
+                showAnalyzer = false
+                analyzerOpenVault = false
+                currentPath = vaultPath
+                query = ""
+                deepSearch = false
+                activeTab = AppTab.BROWSE
+            },
             onDrillDown = { nextPath -> loadAnalyzerPath(nextPath) },
             onNavigateUp = {
                 val parent = File(analyzerPath).parentFile?.absolutePath
@@ -2056,54 +2054,24 @@ private fun RustyFilesScreen(
         )
     }
 
-    // CipherBeam (LAN P2P Sharing) Dialog
-    if (showCipherBeamDialog) {
+    // Android Original Nearby Share / Quick Share Dialog
+    if (showNearbyDialog) {
         AlertDialog(
-            onDismissRequest = { showCipherBeamDialog = false },
-            title = { Text("CipherBeam • Wi-Fi Direct") },
+            onDismissRequest = {
+                showNearbyDialog = false
+                nearbySendTarget = null
+            },
+            title = { Text("Nearby Share • Quick Share") },
             text = {
-                CipherBeamDialogContent(
-                    sendTarget = cipherBeamSendTarget,
+                NearbyShareDialogContent(
+                    sendTarget = nearbySendTarget,
                     onDismiss = {
-                        showCipherBeamDialog = false
-                        cipherBeamSendTarget = null
+                        showNearbyDialog = false
+                        nearbySendTarget = null
                     }
                 )
             },
             confirmButton = {}
-        )
-    }
-
-    // Incoming CipherBeam Transfer Request Dialog
-    cipherBeamIncoming?.let { req ->
-        AlertDialog(
-            onDismissRequest = { CipherBeamManager.respondIncoming(false) },
-            title = { Text("Incoming CipherBeam Transfer") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${req.senderName} wants to send you:")
-                    Text(req.files.firstOrNull()?.name ?: "File", fontWeight = FontWeight.Bold, color = RustAmber)
-                    Text("Size: ${formatSize(req.totalBytes)} · SAS ${req.verificationCode}", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "Saved to Downloads/CipherBeam (${req.cipherSuite}).",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = RustOrange),
-                    onClick = { CipherBeamManager.respondIncoming(true) }
-                ) {
-                    Text("Accept")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { CipherBeamManager.respondIncoming(false) }) {
-                    Text("Decline")
-                }
-            }
         )
     }
 
@@ -2215,52 +2183,46 @@ private fun StorageVolumeSwitcher(
     activeRootPath: String,
     onSelectVolume: (StorageVolumeInfo) -> Unit
 ) {
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 3.dp, bottom = 2.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(volumes, key = { it.rootPath }) { vol ->
-            val selected = vol.rootPath == activeRootPath
-            val ratio = if (vol.totalBytes > 0L) {
-                (vol.usedBytes.toFloat() / vol.totalBytes.toFloat()).coerceIn(0f, 1f)
-            } else 0f
-            val pct = (ratio * 100).toInt()
-            val badgeText = when (vol.kind) {
-                VolumeKind.INTERNAL -> "INT"
-                VolumeKind.SD_CARD -> "SD"
-                VolumeKind.USB_OR_OTHER -> "EXT"
-            }
-            val badgeColor = when (vol.kind) {
-                VolumeKind.INTERNAL -> Color(0xFF7C3AED)
-                VolumeKind.SD_CARD -> Color(0xFF10B981)
-                VolumeKind.USB_OR_OTHER -> Color(0xFF2563EB)
-            }
+    @Composable
+    fun VolumeCardItem(vol: StorageVolumeInfo, modifier: Modifier) {
+        val selected = vol.rootPath == activeRootPath
+        val ratio = if (vol.totalBytes > 0L) {
+            (vol.usedBytes.toFloat() / vol.totalBytes.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        val pct = (ratio * 100).toInt()
+        val badgeText = when (vol.kind) {
+            VolumeKind.INTERNAL -> "INT"
+            VolumeKind.SD_CARD -> "SD"
+            VolumeKind.USB_OR_OTHER -> "EXT"
+        }
+        val badgeColor = when (vol.kind) {
+            VolumeKind.INTERNAL -> Color(0xFF7C3AED)
+            VolumeKind.SD_CARD -> Color(0xFF10B981)
+            VolumeKind.USB_OR_OTHER -> Color(0xFF2563EB)
+        }
 
-            Card(
-                modifier = Modifier
-                    .then(
-                        if (volumes.size == 1) Modifier.fillParentMaxWidth(0.95f)
-                        else Modifier.fillParentMaxWidth(0.80f)
-                    )
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSelectVolume(vol) },
-                shape = RoundedCornerShape(14.dp),
-                border = if (selected) BorderStroke(1.5.dp, badgeColor.copy(alpha = 0.85f)) else null,
-                colors = CardDefaults.cardColors(
-                    containerColor = if (selected) badgeColor.copy(alpha = 0.14f)
-                    else MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onSelectVolume(vol) },
+            shape = RoundedCornerShape(14.dp),
+            border = if (selected) BorderStroke(1.5.dp, badgeColor.copy(alpha = 0.85f)) else null,
+            colors = CardDefaults.cardColors(
+                containerColor = if (selected) badgeColor.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.surfaceContainer
+            )
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -2268,37 +2230,77 @@ private fun StorageVolumeSwitcher(
                         ) {
                             Text(
                                 text = badgeText,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = badgeColor
                             )
                         }
                         Text(
                             text = vol.label,
-                            fontSize = 15.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${formatSize(vol.usedBytes)} used",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = "${formatSize(vol.freeBytes)} free · $pct%",
-                            fontSize = 12.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (selected) Color(0xFF3B82F6) else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { ratio },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp),
-                        color = badgeColor,
-                        trackColor = Color(0xFF2563EB).copy(alpha = 0.20f)
-                    )
                 }
+                LinearProgressIndicator(
+                    progress = { ratio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.5.dp),
+                    color = badgeColor,
+                    trackColor = badgeColor.copy(alpha = 0.20f)
+                )
+            }
+        }
+    }
+
+    if (volumes.size <= 2) {
+        // Exact 50-50 split for Internal Storage & SD Card (or full width if only 1 volume)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            volumes.forEach { vol ->
+                VolumeCardItem(vol = vol, modifier = Modifier.weight(1f))
+            }
+        }
+    } else {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 3.dp, bottom = 2.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(volumes, key = { it.rootPath }) { vol ->
+                VolumeCardItem(vol = vol, modifier = Modifier.fillParentMaxWidth(0.48f))
             }
         }
     }
@@ -2958,85 +2960,109 @@ private fun SearchBarBox(
     onClear: () -> Unit,
     onToggleDeep: () -> Unit
 ) {
+    val highlightBorder = Brush.horizontalGradient(
+        colors = listOf(Color(0xFF38BDF8), Color(0xFF818CF8))
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(
-                    width = 1.dp,
-                    color = if (query.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                    else MaterialTheme.colorScheme.outlineVariant,
-                    shape = RoundedCornerShape(10.dp)
+                .height(44.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(22.dp),
+                    ambientColor = Color(0xFF38BDF8).copy(alpha = 0.25f),
+                    spotColor = Color(0xFF818CF8).copy(alpha = 0.30f)
                 )
-                .padding(horizontal = 10.dp),
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0xFF172554), Color(0xFF1E1B4B))
+                    )
+                )
+                .border(
+                    width = 1.5.dp,
+                    brush = highlightBorder,
+                    shape = RoundedCornerShape(22.dp)
+                )
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            SearchGlyph(tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 15.dp)
+            SearchGlyph(tint = Color(0xFF7DD3FC), size = 17.dp)
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
                     Text(
-                        text = if (deepSearch) "Deep search subfolders..." else "Filter folder...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (deepSearch) "Deep search all subfolders..." else "Search files or folders...",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFCBD5E1)
                     )
                 }
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurface
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White
                     ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    cursorBrush = SolidColor(Color(0xFF38BDF8)),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             if (query.isNotEmpty()) {
-                Text(
-                    text = "×",
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Box(
                     modifier = Modifier
-                        .clickable { onClear() }
-                        .padding(horizontal = 2.dp)
-                )
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .clickable { onClear() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "×",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
             }
         }
-        Surface(
+        Box(
             modifier = Modifier
-                .height(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { onToggleDeep() },
-            shape = RoundedCornerShape(10.dp),
-            color = if (deepSearch) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(
-                1.dp,
-                if (deepSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-            )
-        ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Deep",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (deepSearch) FontWeight.Bold else FontWeight.Medium,
-                    color = if (deepSearch) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurface
+                .height(44.dp)
+                .shadow(
+                    elevation = if (deepSearch) 10.dp else 4.dp,
+                    shape = RoundedCornerShape(22.dp)
                 )
-            }
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    if (deepSearch) Brush.horizontalGradient(listOf(Color(0xFF0284C7), Color(0xFF4F46E5)))
+                    else Brush.horizontalGradient(listOf(Color(0xFF0F172A), Color(0xFF1E1B4B)))
+                )
+                .border(
+                    width = 1.4.dp,
+                    brush = highlightBorder,
+                    shape = RoundedCornerShape(22.dp)
+                )
+                .clickable { onToggleDeep() }
+                .padding(horizontal = 13.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (deepSearch) "Deep •" else "Deep",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (deepSearch) Color.White else Color(0xFFE2E8F0)
+            )
         }
     }
 }

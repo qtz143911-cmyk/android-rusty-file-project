@@ -44,7 +44,7 @@ data class BrowserTab(
 }
 
 /**
- * Slim single-row folder tab bar with compact trailing Beam toggle chip.
+ * Slim single-row folder tab bar with compact trailing Nearby Share chip.
  */
 @Composable
 fun FolderTabBar(
@@ -53,8 +53,7 @@ fun FolderTabBar(
     onSelectTab: (BrowserTab) -> Unit,
     onCloseTab: (BrowserTab) -> Unit,
     onAddTab: () -> Unit,
-    cipherBeamOn: Boolean = false,
-    onOpenCipherBeam: (() -> Unit)? = null,
+    onOpenNearby: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -120,28 +119,21 @@ fun FolderTabBar(
                 color = SkyAccent
             )
         }
-        if (onOpenCipherBeam != null) {
-            val accent = if (cipherBeamOn) Color(0xFF4ADE80) else RustAmber
+        if (onOpenNearby != null) {
+            val accent = Color(0xFF38BDF8)
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(
-                        if (cipherBeamOn) accent.copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                    .border(
-                        1.dp,
-                        if (cipherBeamOn) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(50)
-                    )
-                    .clickable { onOpenCipherBeam() }
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.60f), RoundedCornerShape(50))
+                    .clickable { onOpenNearby() }
                     .padding(horizontal = 9.dp, vertical = 3.5.dp)
             ) {
                 Text(
-                    text = if (cipherBeamOn) "Beam •" else "Beam",
+                    text = "Nearby",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (cipherBeamOn) accent else MaterialTheme.colorScheme.onSurface
+                    color = accent
                 )
             }
         }

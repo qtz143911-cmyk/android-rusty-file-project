@@ -15,11 +15,35 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
-    <!-- Network & LAN permissions for CipherBeam Wi-Fi Direct and HyperDownload -->
+    <!-- Network & LAN permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    
+
+    <!-- Android 11+ package visibility for original Nearby Share / Quick Share -->
+    <queries>
+        <package android:name="com.google.android.gms" />
+        <package android:name="com.samsung.android.app.sharelive" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="com.google.android.gms.RECEIVE_NEARBY" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="com.google.android.gms.settings.NEARBY_SHARING_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.QUICK_SHARE_SETTINGS" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -46,12 +70,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="cipherbeam" android:host="p2p" />
             </intent-filter>
         </activity>
     </application>

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "rustyfiles-android"
-include(":app", ":cipherbeam")
+include(":app")

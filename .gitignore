@@ -19,6 +19,3 @@ local.properties
 *.apk
 *.aab
 app/libs/
-
-cipherbeam/build/
-cipherbeam/.cxx/

@@ -138,29 +138,28 @@ fun RefinedTopDock(
 
         Spacer(Modifier.height(2.dp))
 
-        // Refined & Harmonious Gradient Pill Bar
+        // Dual-tone dark pill bar with crisp light-colored icons
+        val lightIconTint = Color(0xFFE2E8F0)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = 12.dp,
                     shape = RoundedCornerShape(24.dp),
-                    ambientColor = Color(0xFF7C3AED).copy(alpha = 0.30f),
-                    spotColor = Color(0xFFDB2777).copy(alpha = 0.35f)
+                    ambientColor = Color(0xFF0F172A).copy(alpha = 0.55f),
+                    spotColor = Color(0xFF312E81).copy(alpha = 0.45f)
                 )
                 .clip(RoundedCornerShape(24.dp))
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            Color(0xFF4F6EF7),
-                            Color(0xFF7B3FE4),
-                            Color(0xFFA82ED2),
-                            Color(0xFFDF2F8B)
+                            Color(0xFF0F172A), // Deep slate navy
+                            Color(0xFF1E1B4B)  // Deep midnight indigo
                         )
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(24.dp))
+                .border(1.dp, Color(0xFFCBD5E1).copy(alpha = 0.24f), RoundedCornerShape(24.dp))
                 .padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -168,31 +167,31 @@ fun RefinedTopDock(
             DockIconButton(
                 enabled = canGoUp,
                 active = activeItem == TopDockItem.BACK && canGoUp,
-                activeBg = Color.White.copy(alpha = 0.24f),
+                activeBg = Color.White.copy(alpha = 0.16f),
                 onClick = { trigger(TopDockItem.BACK) { onBack() } }
             ) {
-                TopDockGlyph(TopDockItem.BACK, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.BACK, isDarkTheme, gridView, lightIconTint)
             }
             DockIconButton(
                 enabled = true,
                 active = activeItem == TopDockItem.HOME,
-                activeBg = Color.White.copy(alpha = 0.24f),
+                activeBg = Color.White.copy(alpha = 0.16f),
                 onClick = { trigger(TopDockItem.HOME) { onHome() } }
             ) {
-                TopDockGlyph(TopDockItem.HOME, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.HOME, isDarkTheme, gridView, lightIconTint)
             }
             DockIconButton(
                 enabled = true,
                 active = activeItem == TopDockItem.REFRESH,
-                activeBg = Color.White.copy(alpha = 0.24f),
+                activeBg = Color.White.copy(alpha = 0.16f),
                 onClick = { trigger(TopDockItem.REFRESH) { onRefresh() } }
             ) {
-                TopDockGlyph(TopDockItem.REFRESH, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.REFRESH, isDarkTheme, gridView, lightIconTint)
             }
             DockIconButton(
                 enabled = true,
                 active = activeItem == TopDockItem.THEME,
-                activeBg = Color.White.copy(alpha = 0.24f),
+                activeBg = Color.White.copy(alpha = 0.16f),
                 onClick = {
                     trigger(
                         TopDockItem.THEME,
@@ -200,7 +199,7 @@ fun RefinedTopDock(
                     ) { onToggleTheme() }
                 }
             ) {
-                TopDockGlyph(TopDockItem.THEME, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.THEME, isDarkTheme, gridView, lightIconTint)
             }
 
             // Frosted vertical divider
@@ -208,40 +207,40 @@ fun RefinedTopDock(
                 modifier = Modifier
                     .width(1.dp)
                     .height(22.dp)
-                    .background(Color.White.copy(alpha = 0.30f))
+                    .background(Color(0xFFCBD5E1).copy(alpha = 0.25f))
             )
 
             DockIconButton(
                 enabled = true,
                 active = activeItem == TopDockItem.MENU,
-                activeBg = Color.Black.copy(alpha = 0.20f),
+                activeBg = Color.White.copy(alpha = 0.14f),
                 onClick = { trigger(TopDockItem.MENU, "Menu") { onToggleMenu() } }
             ) {
-                TopDockGlyph(TopDockItem.MENU, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.MENU, isDarkTheme, gridView, lightIconTint)
             }
             DockIconButton(
                 enabled = true,
                 active = activeItem == TopDockItem.ANALYZER,
-                activeBg = Color.Black.copy(alpha = 0.20f),
+                activeBg = Color.White.copy(alpha = 0.14f),
                 onClick = { trigger(TopDockItem.ANALYZER) { onOpenAnalyzer() } }
             ) {
-                TopDockGlyph(TopDockItem.ANALYZER, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.ANALYZER, isDarkTheme, gridView, lightIconTint)
             }
             DockIconButton(
                 enabled = true,
                 active = activeItem == TopDockItem.CLEAN,
-                activeBg = Color.Black.copy(alpha = 0.20f),
+                activeBg = Color.White.copy(alpha = 0.14f),
                 onClick = { trigger(TopDockItem.CLEAN) { onOpenCleaner() } }
             ) {
-                TopDockGlyph(TopDockItem.CLEAN, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.CLEAN, isDarkTheme, gridView, lightIconTint)
             }
             DockIconButton(
                 enabled = true,
                 active = activeItem == TopDockItem.SETTINGS,
-                activeBg = Color.Black.copy(alpha = 0.20f),
+                activeBg = Color.White.copy(alpha = 0.14f),
                 onClick = { trigger(TopDockItem.SETTINGS) { onOpenSettings() } }
             ) {
-                TopDockGlyph(TopDockItem.SETTINGS, isDarkTheme, gridView, Color.White)
+                TopDockGlyph(TopDockItem.SETTINGS, isDarkTheme, gridView, lightIconTint)
             }
 
             // Translucent harmonious Exit button (matches screenshot)
