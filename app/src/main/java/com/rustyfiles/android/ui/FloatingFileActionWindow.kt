@@ -3,13 +3,13 @@ package com.rustyfiles.android.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,32 +17,43 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private enum class ActionChipIcon {
+    CUT,
+    COPY,
+    PASTE,
+    VAULT,
+    RENAME,
+    DELETE,
+    INFO
+}
+
 /**
- * Floating non-blocking Action Menu Window for file operations:
- * Cut, Copy, Move, Paste, Permanent Delete, and Share.
- * Automatically pops open whenever items are selected or queued on the clipboard,
- * while still allowing the user to browse into a destination folder to Paste.
+ * Compact floating Action Chips toolbar modeled after the user's dark prototype screenshot.
+ * Shown strictly when at least one file or folder is selected in Browse so it never wastes space.
+ * Provides crisp vector-icon chips for Cut, Copy, Paste, Move to Vault, Rename, Permanent Delete, and File Info.
  */
 @Composable
 fun FloatingFileActionWindow(
@@ -50,290 +61,325 @@ fun FloatingFileActionWindow(
     selectedCount: Int,
     allCurrentSelected: Boolean,
     isMultiSelect: Boolean = true,
-    clipboardSummary: String?,
-    currentDestName: String,
     pasteEnabled: Boolean,
+    canMoveToVault: Boolean = true,
+    canRename: Boolean = true,
     onToggleMultiSelect: (Boolean) -> Unit = {},
     onToggleSelectAll: () -> Unit,
     onCut: () -> Unit,
     onCopy: () -> Unit,
-    onMove: () -> Unit,
     onPaste: () -> Unit,
-    onPermanentDelete: () -> Unit,
-    onShare: () -> Unit,
-    canMoveToVault: Boolean = true,
     onMoveToVault: () -> Unit = {},
-    onClearClipboard: () -> Unit,
+    onRename: () -> Unit = {},
+    onPermanentDelete: () -> Unit,
+    onFileInfo: () -> Unit = {},
     onDoneSelection: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var minimized by remember { mutableStateOf(false) }
-
     AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn() + slideInVertically { it / 2 } + scaleIn(initialScale = 0.94f),
-        exit = fadeOut() + slideOutVertically { it / 2 } + scaleOut(targetScale = 0.94f),
+        visible = visible && selectedCount > 0,
+        enter = fadeIn() + slideInVertically { it / 2 },
+        exit = fadeOut() + slideOutVertically { it / 2 },
         modifier = modifier
     ) {
-        val hasSelection = selectedCount > 0
-        val hasClipboard = !clipboardSummary.isNullOrBlank()
-        val accentStart = if (hasClipboard && !hasSelection) Color(0xFF0284C7) else Color(0xFF4F46E5)
-        val accentEnd = if (hasClipboard && !hasSelection) Color(0xFF0D9488) else Color(0xFF7C3AED)
-
-        if (minimized) {
-            // Compact floating pill when minimized
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .shadow(
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color(0xFF1D4ED8).copy(alpha = 0.30f)
+                )
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF0F172A).copy(alpha = 0.97f))
+                .border(1.dp, Color(0xFF334155), RoundedCornerShape(18.dp))
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Compact header matching screenshot: badge + "X selected / Choose an action" + mode & close controls
             Row(
-                modifier = Modifier
-                    .shadow(14.dp, RoundedCornerShape(50))
-                    .clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(accentStart, accentEnd)))
-                    .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(50))
-                    .clickable { minimized = false }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = when {
-                        hasSelection -> "$selectedCount sel • File Actions"
-                        hasClipboard -> "Paste ready • $clipboardSummary"
-                        else -> "File Actions"
-                    },
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text("▲", fontSize = 10.sp, color = Color.White.copy(alpha = 0.9f))
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF172554))
+                        .border(1.dp, Color(0xFF2563EB).copy(alpha = 0.55f), RoundedCornerShape(9.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    FolderGlyph(tint = Color(0xFF60A5FA), size = 15.dp)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$selectedCount selected",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFF8FAFC),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Choose an action below",
+                        fontSize = 9.5.sp,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1E293B))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(false to "Single", true to "Multi").forEach { (multi, label) ->
+                        val active = isMultiSelect == multi
+                        Text(
+                            text = label,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) Color.White else Color(0xFF94A3B8),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (active) Color(0xFF2563EB) else Color.Transparent)
+                                .clickable { onToggleMultiSelect(multi) }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (isMultiSelect) {
+                    Text(
+                        text = if (allCurrentSelected) "None" else "All",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF93C5FD),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF172554))
+                            .clickable(onClick = onToggleSelectAll)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1E293B))
+                        .clickable(onClick = onDoneSelection),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("×", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFCBD5E1))
+                }
             }
-        } else {
-            Column(
+
+            // Single horizontal row of compact Action Chips:
+            // Cut | Copy | Paste | Move to Vault | Rename | Permanent Delete | File Info
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = RoundedCornerShape(22.dp),
-                        ambientColor = accentStart.copy(alpha = 0.32f),
-                        spotColor = accentEnd.copy(alpha = 0.36f)
-                    )
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f))
-                    .border(1.2.dp, accentStart.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header bar with status, Single/Multi toggle, Select All, Minimize, Close
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(Brush.horizontalGradient(listOf(accentStart, accentEnd)))
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when {
-                                hasSelection -> if (isMultiSelect) "$selectedCount selected" else "1 selected (Single)"
-                                hasClipboard -> clipboardSummary
-                                else -> "File Actions"
-                            },
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (hasClipboard) {
-                            Text(
-                                text = "Paste target: $currentDestName",
-                                fontSize = 9.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (hasSelection) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .padding(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            listOf(false to "Single", true to "Multi").forEach { (multi, label) ->
-                                val active = isMultiSelect == multi
-                                Text(
-                                    text = label,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (active) accentStart else Color.Transparent)
-                                        .clickable { onToggleMultiSelect(multi) }
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        if (isMultiSelect) {
-                            Text(
-                                text = if (allCurrentSelected) "None" else "All",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                    .clickable(onClick = onToggleSelectAll)
-                                    .padding(horizontal = 7.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .clickable { minimized = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("—", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .clickable {
-                                if (hasSelection) onDoneSelection() else onClearClipboard()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("×", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                // Row 1: Cut | Copy | Move
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FloatingActionTile(
-                        label = "Cut",
-                        icon = "✂",
-                        bgColor = Color(0xFF7C3AED),
-                        enabled = hasSelection,
-                        onClick = onCut,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FloatingActionTile(
-                        label = "Copy",
-                        icon = "⧉",
-                        bgColor = Color(0xFF2563EB),
-                        enabled = hasSelection,
-                        onClick = onCopy,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FloatingActionTile(
-                        label = "Move",
-                        icon = "⇄",
-                        bgColor = Color(0xFFD97706),
-                        enabled = hasSelection,
-                        onClick = onMove,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Row 2: Paste | Permanent Delete | Share
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FloatingActionTile(
-                        label = "Paste",
-                        icon = "📋",
-                        bgColor = Color(0xFF0D9488),
-                        enabled = hasClipboard && pasteEnabled,
-                        onClick = onPaste,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FloatingActionTile(
-                        label = "Perm Delete",
-                        icon = "🗑",
-                        bgColor = Color(0xFFDC2626),
-                        enabled = hasSelection,
-                        onClick = onPermanentDelete,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FloatingActionTile(
-                        label = "Share",
-                        icon = "↗",
-                        bgColor = Color(0xFF16A34A),
-                        enabled = hasSelection,
-                        onClick = onShare,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Row 3: Move to Vault (for selected files or folders)
-                if (hasSelection) {
-                    FloatingActionTile(
-                        label = "Move to Vault",
-                        icon = "🔒",
-                        bgColor = Color(0xFF4F46E5),
-                        enabled = canMoveToVault,
-                        onClick = onMoveToVault,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                ActionIconChip(
+                    icon = ActionChipIcon.CUT,
+                    label = "Cut",
+                    bgColor = Color(0xFF1E293B),
+                    borderColor = Color(0xFF334155),
+                    contentColor = Color(0xFFE2E8F0),
+                    enabled = true,
+                    onClick = onCut
+                )
+                ActionIconChip(
+                    icon = ActionChipIcon.COPY,
+                    label = "Copy",
+                    bgColor = Color(0xFF172554),
+                    borderColor = Color(0xFF3B82F6),
+                    contentColor = Color(0xFF93C5FD),
+                    enabled = true,
+                    onClick = onCopy
+                )
+                ActionIconChip(
+                    icon = ActionChipIcon.PASTE,
+                    label = "Paste",
+                    bgColor = Color(0xFF1E293B),
+                    borderColor = if (pasteEnabled) Color(0xFF0D9488) else Color(0xFF334155),
+                    contentColor = if (pasteEnabled) Color(0xFF5EEAD4) else Color(0xFFE2E8F0),
+                    enabled = pasteEnabled,
+                    onClick = onPaste
+                )
+                ActionIconChip(
+                    icon = ActionChipIcon.VAULT,
+                    label = "Vault",
+                    bgColor = Color(0xFF1E1B4B),
+                    borderColor = Color(0xFF6366F1),
+                    contentColor = Color(0xFFC7D2FE),
+                    enabled = canMoveToVault,
+                    onClick = onMoveToVault
+                )
+                ActionIconChip(
+                    icon = ActionChipIcon.RENAME,
+                    label = "Rename",
+                    bgColor = Color(0xFF1E293B),
+                    borderColor = Color(0xFF334155),
+                    contentColor = Color(0xFFE2E8F0),
+                    enabled = canRename,
+                    onClick = onRename
+                )
+                ActionIconChip(
+                    icon = ActionChipIcon.DELETE,
+                    label = "Delete",
+                    bgColor = Color(0xFF3B1219),
+                    borderColor = Color(0xFF9F1239),
+                    contentColor = Color(0xFFFDA4AF),
+                    enabled = true,
+                    onClick = onPermanentDelete
+                )
+                ActionIconChip(
+                    icon = ActionChipIcon.INFO,
+                    label = "Info",
+                    bgColor = Color(0xFF1E293B),
+                    borderColor = Color(0xFF334155),
+                    contentColor = Color(0xFFE2E8F0),
+                    enabled = true,
+                    onClick = onFileInfo
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FloatingActionTile(
+private fun ActionIconChip(
+    icon: ActionChipIcon,
     label: String,
-    icon: String,
     bgColor: Color,
+    borderColor: Color,
+    contentColor: Color,
     enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) bgColor else MaterialTheme.colorScheme.surfaceContainer)
-            .border(
-                1.dp,
-                if (enabled) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                RoundedCornerShape(12.dp)
-            )
+    Row(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.38f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Text(
-            text = icon,
-            fontSize = 13.sp,
-            color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        )
+        ActionVectorIcon(icon = icon, tint = contentColor)
         Text(
             text = label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun ActionVectorIcon(icon: ActionChipIcon, tint: Color) {
+    Canvas(modifier = Modifier.size(14.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.125f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (icon) {
+            ActionChipIcon.CUT -> {
+                drawCircle(tint, radius = w * 0.16f, center = Offset(w * 0.25f, h * 0.74f), style = stroke)
+                drawCircle(tint, radius = w * 0.16f, center = Offset(w * 0.25f, h * 0.26f), style = stroke)
+                drawLine(tint, Offset(w * 0.38f, h * 0.65f), Offset(w * 0.88f, h * 0.22f), stroke.width, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.35f), Offset(w * 0.88f, h * 0.78f), stroke.width, StrokeCap.Round)
+            }
+            ActionChipIcon.COPY -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.34f, h * 0.30f),
+                    size = Size(w * 0.52f, h * 0.56f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                    style = stroke
+                )
+                val back = Path().apply {
+                    moveTo(w * 0.62f, h * 0.16f)
+                    lineTo(w * 0.20f, h * 0.16f)
+                    lineTo(w * 0.14f, h * 0.22f)
+                    lineTo(w * 0.14f, h * 0.68f)
+                }
+                drawPath(back, tint, style = stroke)
+            }
+            ActionChipIcon.PASTE -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.20f, h * 0.22f),
+                    size = Size(w * 0.60f, h * 0.66f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                    style = stroke
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.34f, h * 0.11f),
+                    size = Size(w * 0.32f, h * 0.16f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+                    style = stroke
+                )
+            }
+            ActionChipIcon.VAULT -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.18f, h * 0.44f),
+                    size = Size(w * 0.64f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                    style = stroke
+                )
+                drawArc(
+                    color = tint,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.28f, h * 0.12f),
+                    size = Size(w * 0.44f, h * 0.56f),
+                    style = stroke
+                )
+                drawCircle(tint, radius = w * 0.07f, center = Offset(w * 0.50f, h * 0.66f))
+            }
+            ActionChipIcon.RENAME -> {
+                val p = Path().apply {
+                    moveTo(w * 0.18f, h * 0.82f)
+                    lineTo(w * 0.26f, h * 0.56f)
+                    lineTo(w * 0.68f, h * 0.14f)
+                    lineTo(w * 0.86f, h * 0.32f)
+                    lineTo(w * 0.44f, h * 0.74f)
+                    close()
+                }
+                drawPath(p, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.58f, h * 0.24f), Offset(w * 0.76f, h * 0.42f), stroke.width, StrokeCap.Round)
+            }
+            ActionChipIcon.DELETE -> {
+                drawLine(tint, Offset(w * 0.16f, h * 0.26f), Offset(w * 0.84f, h * 0.26f), stroke.width, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.14f), Offset(w * 0.62f, h * 0.14f), stroke.width, StrokeCap.Round)
+                val body = Path().apply {
+                    moveTo(w * 0.26f, h * 0.26f)
+                    lineTo(w * 0.30f, h * 0.84f)
+                    lineTo(w * 0.70f, h * 0.84f)
+                    lineTo(w * 0.74f, h * 0.26f)
+                }
+                drawPath(body, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.43f, h * 0.42f), Offset(w * 0.43f, h * 0.70f), stroke.width * 0.85f, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.57f, h * 0.42f), Offset(w * 0.57f, h * 0.70f), stroke.width * 0.85f, StrokeCap.Round)
+            }
+            ActionChipIcon.INFO -> {
+                drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+                drawCircle(tint, radius = w * 0.06f, center = Offset(w * 0.50f, h * 0.31f))
+                drawLine(tint, Offset(w * 0.50f, h * 0.47f), Offset(w * 0.50f, h * 0.72f), stroke.width, StrokeCap.Round)
+            }
+        }
     }
 }

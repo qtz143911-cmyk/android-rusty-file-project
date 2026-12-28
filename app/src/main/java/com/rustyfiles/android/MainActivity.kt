@@ -384,6 +384,12 @@ private fun RustyFilesScreen(
     var browseSelectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var shareTargets by remember { mutableStateOf<List<File>>(emptyList()) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var renameTargetFile by remember { mutableStateOf<File?>(null) }
+    var renameInputText by remember { mutableStateOf("") }
+    var renameError by remember { mutableStateOf<String?>(null) }
+    var selectionInfoFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    var selectionInfoSizeBytes by remember { mutableLongStateOf(0L) }
+    var selectionInfoLoading by remember { mutableStateOf(false) }
     val toggleBrowseSelect: (String) -> Unit = { path ->
         val next = if (!browseMultiSelect) {
             if (browseSelectedPaths == setOf(path)) emptySet() else setOf(path)
@@ -1243,29 +1249,55 @@ private fun RustyFilesScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                 ) {
-                    // Floating Action Menu Window (auto-opens on selection or clipboard ready for Cut/Copy/Move/Paste/Perm Delete)
-                    val isBrowseSelecting = activeTab == AppTab.BROWSE && browseSelectMode
+                    // Compact floating Action Chips toolbar (visible strictly when a file or folder is selected in Browse)
                     val allCurrentPaths = remember(rows, currentPath) {
                         rows.map { File(currentPath, it.name).absolutePath }.toSet()
                     }
                     val allCurrentSelected = allCurrentPaths.isNotEmpty() && allCurrentPaths.all { it in browseSelectedPaths }
                     val hasAnyClipboard = clipboard != null || batchClipboardFiles.isNotEmpty()
-                    val clipSummaryText = when {
-                        batchClipboardFiles.isNotEmpty() -> "${batchClipboardFiles.size} item(s) • ${batchClipboardMode.name.lowercase()}"
-                        clipboard != null -> "${clipboard!!.name} • ${clipboard!!.mode.name.lowercase()}"
-                        else -> null
-                    }
                     val selFilesList = browseSelectedPaths.map { File(it) }.filter { it.exists() }
                     val destFolderLabel = File(currentPath).name.ifEmpty { activeVolume?.label ?: "Storage" }
+                    val runPaste: () -> Unit = {
+                        val batch = batchClipboardFiles
+                        val single = clipboard
+                        if (batch.size > 1) {
+                            val mode = batchClipboardMode
+                            batchClipboardFiles = emptyList()
+                            clipboard = null
+                            scope.launch {
+                                var ok = 0
+                                withContext(Dispatchers.IO) {
+                                    batch.forEach { src ->
+                                        if (src.exists()) {
+                                            runCatching {
+                                                FileTransferManager.executeTransfer(
+                                                    TransferClipboard(src.absolutePath, src.name, src.isDirectory, mode),
+                                                    currentPath
+                                                )
+                                                ok++
+                                            }
+                                        }
+                                    }
+                                }
+                                refreshTick++
+                                Toast.makeText(context, "Pasted $ok/${batch.size} item(s)", Toast.LENGTH_SHORT).show()
+                            }
+                        } else if (single != null) {
+                            batchClipboardFiles = emptyList()
+                            startTransfer(single, currentPath, destFolderLabel)
+                        }
+                    }
 
                     FloatingFileActionWindow(
-                        visible = isBrowseSelecting || hasAnyClipboard,
+                        visible = activeTab == AppTab.BROWSE && browseSelectedPaths.isNotEmpty(),
                         selectedCount = browseSelectedPaths.size,
                         allCurrentSelected = allCurrentSelected,
                         isMultiSelect = browseMultiSelect,
-                        clipboardSummary = clipSummaryText,
-                        currentDestName = destFolderLabel,
-                        pasteEnabled = !transferActive,
+                        pasteEnabled = hasAnyClipboard && !transferActive,
+                        canMoveToVault = selFilesList.any {
+                            VaultStorageHelper.canMoveIntoVault(it.absolutePath, VaultStorageHelper.getVaultDir().absolutePath)
+                        },
+                        canRename = selFilesList.size == 1,
                         onToggleMultiSelect = { multi ->
                             browseMultiSelect = multi
                             if (!multi && browseSelectedPaths.size > 1) {
@@ -1315,66 +1347,7 @@ private fun RustyFilesScreen(
                                 Toast.makeText(context, "Copy ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        onMove = {
-                            if (selFilesList.isNotEmpty()) {
-                                batchClipboardFiles = selFilesList
-                                batchClipboardMode = TransferMode.CUT
-                                val first = selFilesList.first()
-                                clipboard = TransferClipboard(
-                                    first.absolutePath,
-                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
-                                    first.isDirectory,
-                                    TransferMode.CUT
-                                )
-                                browseSelectedPaths = emptySet()
-                                browseSelectMode = false
-                                browseMultiSelect = false
-                                Toast.makeText(context, "Move ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onPaste = {
-                            val batch = batchClipboardFiles
-                            val single = clipboard
-                            if (batch.size > 1) {
-                                val mode = batchClipboardMode
-                                batchClipboardFiles = emptyList()
-                                clipboard = null
-                                scope.launch {
-                                    var ok = 0
-                                    withContext(Dispatchers.IO) {
-                                        batch.forEach { src ->
-                                            if (src.exists()) {
-                                                runCatching {
-                                                    FileTransferManager.executeTransfer(
-                                                        TransferClipboard(src.absolutePath, src.name, src.isDirectory, mode),
-                                                        currentPath
-                                                    )
-                                                    ok++
-                                                }
-                                            }
-                                        }
-                                    }
-                                    refreshTick++
-                                    Toast.makeText(context, "Pasted $ok/${batch.size} item(s)", Toast.LENGTH_SHORT).show()
-                                }
-                            } else if (single != null) {
-                                batchClipboardFiles = emptyList()
-                                startTransfer(single, currentPath, destFolderLabel)
-                            }
-                        },
-                        onPermanentDelete = {
-                            if (selFilesList.isNotEmpty()) {
-                                confirmBatchDelete = true
-                            }
-                        },
-                        onShare = {
-                            if (selFilesList.isNotEmpty()) {
-                                shareTargets = selFilesList
-                            }
-                        },
-                        canMoveToVault = selFilesList.any {
-                            VaultStorageHelper.canMoveIntoVault(it.absolutePath, VaultStorageHelper.getVaultDir().absolutePath)
-                        },
+                        onPaste = runPaste,
                         onMoveToVault = {
                             if (selFilesList.isNotEmpty()) {
                                 val targets = selFilesList.toList()
@@ -1407,18 +1380,61 @@ private fun RustyFilesScreen(
                                 }
                             }
                         },
-                        onClearClipboard = {
-                            clipboard = null
-                            batchClipboardFiles = emptyList()
+                        onRename = {
+                            val single = selFilesList.singleOrNull()
+                            if (single != null) {
+                                renameTargetFile = single
+                                renameInputText = single.name
+                                renameError = null
+                            }
+                        },
+                        onPermanentDelete = {
+                            if (selFilesList.isNotEmpty()) {
+                                confirmBatchDelete = true
+                            }
+                        },
+                        onFileInfo = {
+                            if (selFilesList.size == 1) {
+                                val f = selFilesList.first()
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                browseMultiSelect = false
+                                selectedItem = FileRow(
+                                    name = f.name,
+                                    ext = if (f.isDirectory) "" else f.extension.lowercase(Locale.US),
+                                    isDir = f.isDirectory,
+                                    size = if (f.isDirectory) 0L else f.length(),
+                                    modifiedMs = f.lastModified(),
+                                    isHidden = f.name.startsWith(".")
+                                )
+                            } else if (selFilesList.isNotEmpty()) {
+                                val snapshot = selFilesList.toList()
+                                selectionInfoFiles = snapshot
+                                selectionInfoLoading = true
+                                selectionInfoSizeBytes = 0L
+                                scope.launch {
+                                    val totalBytes = withContext(Dispatchers.IO) {
+                                        var sum = 0L
+                                        fun walk(file: File) {
+                                            if (file.isFile) sum += file.length()
+                                            else file.listFiles()?.forEach { walk(it) }
+                                        }
+                                        snapshot.forEach { walk(it) }
+                                        sum
+                                    }
+                                    selectionInfoSizeBytes = totalBytes
+                                    selectionInfoLoading = false
+                                }
+                            }
                         },
                         onDoneSelection = {
                             browseSelectedPaths = emptySet()
                             browseSelectMode = false
-                                browseMultiSelect = false
+                            browseMultiSelect = false
                         }
                     )
 
-                    // Floating Nearby Share dock button above the bottom nav bar (Analyze has its own tab in the bottom dock)
+                    // Floating Nearby Share dock button + tiny Paste chip only when clipboard has items & nothing is selected
                     if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
                         Row(
                             modifier = Modifier
@@ -1433,6 +1449,42 @@ private fun RustyFilesScreen(
                                     showNearbyDialog = true
                                 }
                             )
+                            if (activeTab == AppTab.BROWSE && hasAnyClipboard) {
+                                val clipLabel = if (batchClipboardFiles.size > 1) {
+                                    "Paste (${batchClipboardFiles.size})"
+                                } else {
+                                    "Paste"
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .shadow(8.dp, RoundedCornerShape(50))
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color(0xFF0F172A))
+                                        .border(1.dp, Color(0xFF0D9488), RoundedCornerShape(50))
+                                        .clickable(enabled = !transferActive) { runPaste() }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = clipLabel,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF5EEAD4),
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "×",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFCBD5E1),
+                                        modifier = Modifier.clickable {
+                                            clipboard = null
+                                            batchClipboardFiles = emptyList()
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                     AppBottomNavBar(
@@ -1866,6 +1918,112 @@ private fun RustyFilesScreen(
             dismissButton = {
                 OutlinedButton(enabled = !deleting, onClick = { confirmBatchDelete = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    renameTargetFile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTargetFile = null },
+            title = { Text("Rename", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = renameInputText,
+                        onValueChange = {
+                            renameInputText = it
+                            renameError = null
+                        },
+                        label = { Text("New name") },
+                        singleLine = true,
+                        isError = renameError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    renameError?.let { err ->
+                        Text(
+                            text = err,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = renameInputText.trim()
+                        val parentDir = target.parentFile
+                        val dest = if (parentDir != null) File(parentDir, trimmed) else null
+                        val err = when {
+                            trimmed.isEmpty() -> "Enter a name"
+                            trimmed == "." || trimmed == ".." || trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('\u0000') ->
+                                "Name cannot contain / or \\"
+                            trimmed == target.name -> "Enter a different name"
+                            dest == null -> "Invalid destination folder"
+                            dest.exists() && !dest.absolutePath.equals(target.absolutePath, ignoreCase = false) ->
+                                "An item named \"$trimmed\" already exists"
+                            else -> null
+                        }
+                        if (err != null) {
+                            renameError = err
+                            return@Button
+                        }
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { target.renameTo(dest!!) }.getOrDefault(false)
+                            }
+                            if (ok) {
+                                MediaScannerConnection.scanFile(
+                                    context,
+                                    arrayOf(target.absolutePath, dest!!.absolutePath),
+                                    null,
+                                    null
+                                )
+                                renameTargetFile = null
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                browseMultiSelect = false
+                                refreshTick++
+                                Toast.makeText(context, "Renamed to $trimmed", Toast.LENGTH_SHORT).show()
+                            } else {
+                                renameError = "Rename failed. Check storage permission."
+                            }
+                        }
+                    }
+                ) {
+                    Text("Rename", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { renameTargetFile = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (selectionInfoFiles.isNotEmpty()) {
+        val dirCount = selectionInfoFiles.count { it.isDirectory }
+        val fCount = selectionInfoFiles.size - dirCount
+        AlertDialog(
+            onDismissRequest = { selectionInfoFiles = emptyList() },
+            title = { Text("Selection Info", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DetailRow("Selected", "${selectionInfoFiles.size} item(s)")
+                    DetailRow("Folders", "$dirCount")
+                    DetailRow("Files", "$fCount")
+                    DetailRow(
+                        "Total Size",
+                        if (selectionInfoLoading) "Calculating..." else formatSize(selectionInfoSizeBytes)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { selectionInfoFiles = emptyList() }) {
+                    Text("Close")
                 }
             }
         )
