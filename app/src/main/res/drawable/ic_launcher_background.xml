@@ -6,7 +6,7 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Rich dual-tone midnight navy to deep indigo background -->
+    <!-- Clean white-to-ice adaptive icon background matching the AS glass folder artwork -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -15,37 +15,9 @@
                 android:startY="0"
                 android:endX="108"
                 android:endY="108">
-                <item android:color="#060B18" android:offset="0" />
-                <item android:color="#0F1E3D" android:offset="0.52" />
-                <item android:color="#1C1340" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Upper-left cyan ambient glow -->
-    <path android:pathData="M34,30m-38,0a38,38 0,1 1,76 0a38,38 0,1 1,-76 0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="34"
-                android:centerY="30"
-                android:gradientRadius="38">
-                <item android:color="#4A22D3EE" android:offset="0" />
-                <item android:color="#0022D3EE" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Lower-right violet ambient glow -->
-    <path android:pathData="M78,80m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="78"
-                android:centerY="80"
-                android:gradientRadius="42">
-                <item android:color="#4A8B5CF6" android:offset="0" />
-                <item android:color="#008B5CF6" android:offset="1" />
+                <item android:color="#FFFFFF" android:offset="0" />
+                <item android:color="#F6F9FC" android:offset="0.55" />
+                <item android:color="#EDF3F8" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>

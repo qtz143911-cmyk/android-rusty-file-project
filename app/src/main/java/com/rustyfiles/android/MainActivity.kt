@@ -160,6 +160,11 @@ import com.rustyfiles.android.storage.CategoryScanSummary
 import com.rustyfiles.android.storage.CategoryScanner
 import com.rustyfiles.android.ui.folderColorById
 import com.rustyfiles.android.ui.LiquidGlassDockOverlay
+import com.rustyfiles.android.ui.QuickAccessDestination
+import com.rustyfiles.android.ui.QuickAccessFileEntry
+import com.rustyfiles.android.ui.QuickAccessFilesScreen
+import com.rustyfiles.android.ui.QuickAccessSideDrawer
+import com.rustyfiles.android.ui.QuickAccessTopBar
 import com.rustyfiles.android.utils.FileHashes
 import com.rustyfiles.android.utils.FileOpener
 import com.rustyfiles.android.utils.HashCalculator
@@ -390,6 +395,62 @@ private fun RustyFilesScreen(
     var showAddFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var addFolderError by remember { mutableStateOf<String?>(null) }
+    var showQuickAccessDrawer by remember { mutableStateOf(false) }
+    var quickAccessView by remember { mutableStateOf<QuickAccessDestination?>(null) }
+    var recentFiles by remember { mutableStateOf<List<QuickAccessFileEntry>>(emptyList()) }
+    var recentLoading by remember { mutableStateOf(false) }
+    val loadRecentFiles: () -> Unit = {
+        recentLoading = true
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val rootDir = File(activeRootPath)
+                val folders = listOf("Download", "DCIM", "Pictures", "Documents", "Movies", "Music")
+                    .map { File(rootDir, it) }
+                    .filter { it.exists() && it.isDirectory }
+                val collected = mutableListOf<QuickAccessFileEntry>()
+                val seen = HashSet<String>()
+                fun collect(dir: File, depth: Int) {
+                    if (depth > 3 || collected.size >= 400) return
+                    val list = dir.listFiles() ?: return
+                    for (f in list) {
+                        if (f.name.startsWith(".")) continue
+                        if (f.isDirectory) {
+                            if (f.name != "Android" && f.name != ".thumbnails") {
+                                collect(f, depth + 1)
+                            }
+                        } else if (seen.add(f.absolutePath)) {
+                            collected.add(
+                                QuickAccessFileEntry(
+                                    name = f.name,
+                                    path = f.absolutePath,
+                                    isDir = false,
+                                    sizeBytes = f.length(),
+                                    modifiedMs = f.lastModified()
+                                )
+                            )
+                        }
+                    }
+                }
+                rootDir.listFiles()?.forEach { f ->
+                    if (!f.name.startsWith(".") && f.isFile && seen.add(f.absolutePath)) {
+                        collected.add(
+                            QuickAccessFileEntry(
+                                name = f.name,
+                                path = f.absolutePath,
+                                isDir = false,
+                                sizeBytes = f.length(),
+                                modifiedMs = f.lastModified()
+                            )
+                        )
+                    }
+                }
+                folders.forEach { collect(it, 0) }
+                collected.sortedByDescending { it.modifiedMs }.take(60)
+            }
+            recentFiles = found
+            recentLoading = false
+        }
+    }
     LaunchedEffect(query, currentPath, activeRootPath, showHidden, deepSearch, rows) {
         val q = query.trim()
         if (q.isEmpty()) {
@@ -552,6 +613,8 @@ private fun RustyFilesScreen(
     // 2. Double back gesture (within 2s at Home) -> Exit app
     BackHandler(enabled = true) {
         when {
+            showQuickAccessDrawer -> showQuickAccessDrawer = false
+            quickAccessView != null -> quickAccessView = null
             showSettings -> showSettings = false
             activeCategory != null -> activeCategory = null
             activeTab == AppTab.BROWSE && browseSelectMode -> {
@@ -579,43 +642,49 @@ private fun RustyFilesScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!showSettings && activeCategory == null && activeTab == AppTab.BROWSE) {
+            if (!showSettings && activeCategory == null && granted) {
                 Column {
-                    AppHeader(
-                        backendName = bridge.backendName,
-                        granted = granted,
-                        canGoUp = canGoUp,
-                        gridView = gridView,
-                        isDarkTheme = isDarkTheme,
-                        onUp = navigateBack,
-                        onHome = {
-                            currentPath = activeRootPath
-                            query = ""
-                            deepSearch = false
-                            refreshTick++
-                        },
-                        onToggleView = { gridView = !gridView },
-                        onRefresh = {
-                            refreshTick++
-                            Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
-                        },
-                        onToggleTheme = onToggleTheme,
-                        onOpenCleaner = { activeTab = AppTab.CLEAN },
-                        onOpenAnalyzer = {
-                            val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
-                            val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
-                            analyzerVolume = initialVol
-                            showAnalyzer = true
-                            if (initialVol != null) {
-                                loadAnalyzerPath(initialVol.rootPath)
-                            } else {
-                                analyzerDirResult = null
-                                analyzerLoading = false
-                            }
-                        },
-                        onOpenSettings = { showSettings = true },
-                        onExit = onExitApp
+                    QuickAccessTopBar(
+                        title = "AS File Explorer",
+                        onOpenDrawer = { showQuickAccessDrawer = true }
                     )
+                    if (quickAccessView == null && activeTab == AppTab.BROWSE) {
+                        AppHeader(
+                            backendName = bridge.backendName,
+                            granted = granted,
+                            canGoUp = canGoUp,
+                            gridView = gridView,
+                            isDarkTheme = isDarkTheme,
+                            onUp = navigateBack,
+                            onHome = {
+                                currentPath = activeRootPath
+                                query = ""
+                                deepSearch = false
+                                refreshTick++
+                            },
+                            onToggleView = { gridView = !gridView },
+                            onRefresh = {
+                                refreshTick++
+                                Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
+                            },
+                            onToggleTheme = onToggleTheme,
+                            onOpenCleaner = { activeTab = AppTab.CLEAN },
+                            onOpenAnalyzer = {
+                                val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
+                                val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
+                                analyzerVolume = initialVol
+                                showAnalyzer = true
+                                if (initialVol != null) {
+                                    loadAnalyzerPath(initialVol.rootPath)
+                                } else {
+                                    analyzerDirResult = null
+                                    analyzerLoading = false
+                                }
+                            },
+                            onOpenSettings = { showSettings = true },
+                            onExit = onExitApp
+                        )
+                    }
                 }
             }
         }
@@ -759,6 +828,59 @@ private fun RustyFilesScreen(
                     }
                 },
                 modifier = Modifier.padding(innerPadding)
+            )
+        } else if (quickAccessView != null) {
+            val viewDest = quickAccessView!!
+            val displayEntries = remember(viewDest, recentFiles, pinnedPaths) {
+                if (viewDest == QuickAccessDestination.STARRED_FILES) {
+                    pinnedPaths.mapNotNull { path ->
+                        val f = File(path)
+                        if (f.exists()) {
+                            QuickAccessFileEntry(
+                                name = f.name.ifBlank { path },
+                                path = f.absolutePath,
+                                isDir = f.isDirectory,
+                                sizeBytes = if (f.isDirectory) 0L else f.length(),
+                                modifiedMs = f.lastModified()
+                            )
+                        } else null
+                    }
+                } else {
+                    recentFiles
+                }
+            }
+            QuickAccessFilesScreen(
+                destination = viewDest,
+                items = displayEntries,
+                loading = viewDest == QuickAccessDestination.RECENT_FILES && recentLoading,
+                onBack = { quickAccessView = null },
+                onOpenItem = { entry ->
+                    if (entry.isDir) {
+                        quickAccessView = null
+                        currentPath = entry.path
+                        query = ""
+                        deepSearch = false
+                        activeTab = AppTab.BROWSE
+                    } else {
+                        val f = File(entry.path)
+                        if (f.parentFile != null) {
+                            currentPath = f.parentFile!!.absolutePath
+                        }
+                        selectedItem = FileRow(
+                            name = f.name,
+                            ext = f.extension.lowercase(Locale.US),
+                            isDir = false,
+                            size = f.length(),
+                            modifiedMs = f.lastModified(),
+                            isHidden = f.name.startsWith(".")
+                        )
+                    }
+                },
+                onToggleStar = { targetPath ->
+                    TagsAndPinsStore.togglePin(context, targetPath)
+                    pinnedPaths = TagsAndPinsStore.loadPins(context)
+                },
+                modifier = Modifier.padding(top = topOnlyPadding)
             )
         } else if (activeTab == AppTab.HOME) {
             HomeDashboardScreen(
@@ -1409,6 +1531,7 @@ private fun RustyFilesScreen(
                         activeTab = activeTab,
                         onSelectTab = { nextTab ->
                             activeCategory = null
+                            quickAccessView = null
                             liquidGlassAccent = nextTab.accentColor
                             liquidGlassTrigger++
                             if (nextTab == AppTab.ANALYZE) {
@@ -1426,6 +1549,55 @@ private fun RustyFilesScreen(
             LiquidGlassDockOverlay(
                 triggerKey = liquidGlassTrigger,
                 accentColor = liquidGlassAccent,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Quick Access side drawer triggered from top-left three-line menu / AS badge
+            val dlPath = File(activeRootPath, "Download").absolutePath
+            val activeDrawerDest = when {
+                quickAccessView != null -> quickAccessView!!
+                activeTab == AppTab.BROWSE && currentPath.equals(dlPath, ignoreCase = true) -> QuickAccessDestination.DOWNLOADS
+                else -> QuickAccessDestination.ALL_FILES
+            }
+            val internalVol = volumes.firstOrNull { it.kind == VolumeKind.INTERNAL } ?: activeVolume
+            QuickAccessSideDrawer(
+                visible = showQuickAccessDrawer,
+                activeDestination = activeDrawerDest,
+                internalVolume = internalVol,
+                onSelect = { dest ->
+                    showQuickAccessDrawer = false
+                    liquidGlassAccent = Color(0xFF6366F1)
+                    liquidGlassTrigger++
+                    when (dest) {
+                        QuickAccessDestination.ALL_FILES -> {
+                            quickAccessView = null
+                            activeCategory = null
+                            currentPath = activeRootPath
+                            query = ""
+                            deepSearch = false
+                            activeTab = AppTab.BROWSE
+                        }
+                        QuickAccessDestination.RECENT_FILES -> {
+                            activeCategory = null
+                            quickAccessView = QuickAccessDestination.RECENT_FILES
+                            loadRecentFiles()
+                        }
+                        QuickAccessDestination.STARRED_FILES -> {
+                            activeCategory = null
+                            quickAccessView = QuickAccessDestination.STARRED_FILES
+                        }
+                        QuickAccessDestination.DOWNLOADS -> {
+                            quickAccessView = null
+                            activeCategory = null
+                            val dl = File(activeRootPath, "Download")
+                            currentPath = if (dl.exists()) dl.absolutePath else activeRootPath
+                            query = ""
+                            deepSearch = false
+                            activeTab = AppTab.BROWSE
+                        }
+                    }
+                },
+                onDismiss = { showQuickAccessDrawer = false },
                 modifier = Modifier.fillMaxSize()
             )
         }
