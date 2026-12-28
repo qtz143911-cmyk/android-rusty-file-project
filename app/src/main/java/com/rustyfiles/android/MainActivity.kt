@@ -374,7 +374,6 @@ private fun RustyFilesScreen(
 
     // Details / actions sheet, long-press list dialog & permanent delete confirm state
     var selectedItem by remember { mutableStateOf<FileRow?>(null) }
-    var longPressedItem by remember { mutableStateOf<FileRow?>(null) }
     var permanentDeleteTarget by remember { mutableStateOf<FileRow?>(null) }
     var deleting by remember { mutableStateOf(false) }
 
@@ -1193,7 +1192,17 @@ private fun RustyFilesScreen(
                                                 deepSearch = false
                                             }
                                         } else null,
-                                        onLongClick = { longPressedItem = item }
+                                        onLongClick = {
+                                            browseMultiSelect = true
+                                            val next = if (itemPath in browseSelectedPaths) {
+                                                browseSelectedPaths - itemPath
+                                            } else {
+                                                browseSelectedPaths + itemPath
+                                            }
+                                            browseSelectedPaths = next
+                                            browseSelectMode = next.isNotEmpty()
+                                            if (next.isEmpty()) browseMultiSelect = false
+                                        }
                                     )
                                 }
                             }
@@ -1233,7 +1242,17 @@ private fun RustyFilesScreen(
                                             deepSearch = false
                                         }
                                     } else null,
-                                    onLongClick = { longPressedItem = item }
+                                    onLongClick = {
+                                        browseMultiSelect = true
+                                        val next = if (itemPath in browseSelectedPaths) {
+                                            browseSelectedPaths - itemPath
+                                        } else {
+                                            browseSelectedPaths + itemPath
+                                        }
+                                        browseSelectedPaths = next
+                                        browseSelectMode = next.isNotEmpty()
+                                        if (next.isEmpty()) browseMultiSelect = false
+                                    }
                                 )
                             }
                         }
@@ -2023,174 +2042,6 @@ private fun RustyFilesScreen(
             },
             confirmButton = {
                 Button(onClick = { selectionInfoFiles = emptyList() }) {
-                    Text("Close")
-                }
-            }
-        )
-    }
-
-    longPressedItem?.let { item ->
-        val fullPath = File(currentPath, item.name).absolutePath
-        val otherVolumes = volumes.filter { it.rootPath != activeRootPath }
-        val pasteTargetDir = if (item.isDir) fullPath else currentPath
-        val pasteTargetLabel = if (item.isDir) item.name else (File(currentPath).name.ifEmpty { activeVolume?.label ?: "folder" })
-
-        AlertDialog(
-            onDismissRequest = { longPressedItem = null },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    FileBadgeIcon(isDir = item.isDir, ext = item.ext, size = 40.dp, folderTint = activeFolderColor)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (item.isDir) "Folder · ${activeVolume?.label ?: "Storage"}"
-                            else "${formatSize(item.size)} · ${formatDateShort(item.modifiedMs)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DialogActionRow(
-                        label = "Single Select",
-                        subtitle = "Select this item only (tap another to switch)",
-                        accentColor = Color(0xFF0EA5E9),
-                        onClick = {
-                            browseMultiSelect = false
-                            browseSelectedPaths = setOf(fullPath)
-                            browseSelectMode = true
-                            longPressedItem = null
-                        }
-                    )
-                    DialogActionRow(
-                        label = "Multi-Select",
-                        subtitle = if (item.isDir) "Select multiple folders & subfolders together" else "Select multiple files or folders together",
-                        accentColor = Color(0xFF8B5CF6),
-                        onClick = {
-                            browseMultiSelect = true
-                            browseSelectedPaths = browseSelectedPaths + fullPath
-                            browseSelectMode = true
-                            longPressedItem = null
-                        }
-                    )
-                    DialogActionRow(
-                        label = "Share",
-                        subtitle = if (item.isDir) "Share folder or files inside to WhatsApp, Instagram, etc." else "Share to WhatsApp, Instagram, Telegram & more",
-                        accentColor = Color(0xFF16A34A),
-                        onClick = {
-                            shareTargets = listOf(File(fullPath))
-                            longPressedItem = null
-                        }
-                    )
-                    DialogActionRow(
-                        label = "Copy",
-                        subtitle = "Prepare to copy to any folder or storage",
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        onClick = {
-                            clipboard = TransferClipboard(fullPath, item.name, item.isDir, TransferMode.COPY)
-                            longPressedItem = null
-                            Toast.makeText(context, "Copy ready: ${item.name}", Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                    DialogActionRow(
-                        label = "Cut",
-                        subtitle = "Prepare to move to another folder or storage",
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        onClick = {
-                            clipboard = TransferClipboard(fullPath, item.name, item.isDir, TransferMode.CUT)
-                            longPressedItem = null
-                            Toast.makeText(context, "Cut ready: ${item.name}", Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                    DialogActionRow(
-                        label = if (item.isDir) "Paste Inside" else "Paste Here",
-                        subtitle = clipboard?.let { "${it.mode.label}: ${it.name}" } ?: "Clipboard is empty",
-                        enabled = clipboard != null && !transferActive,
-                        accentColor = Color(0xFF4ADE80),
-                        onClick = {
-                            val clip = clipboard
-                            longPressedItem = null
-                            if (clip != null) {
-                                startTransfer(clip, pasteTargetDir, pasteTargetLabel)
-                            }
-                        }
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    DialogActionRow(
-                        label = "Permanent Delete",
-                        subtitle = "Remove completely with zero residue",
-                        accentColor = Color(0xFFF87171),
-                        onClick = {
-                            longPressedItem = null
-                            permanentDeleteTarget = item
-                        }
-                    )
-                    if (!item.isDir) {
-                        DialogActionRow(
-                            label = "Open With App",
-                            subtitle = "MX Player, VLC, Adobe Reader, Gallery, etc.",
-                            accentColor = MaterialTheme.colorScheme.onSurface,
-                            onClick = {
-                                longPressedItem = null
-                                FileOpener.openWithChooser(context, fullPath)
-                            }
-                        )
-                    }
-                    otherVolumes.forEach { targetVol ->
-                        DialogActionRow(
-                            label = "Copy → ${targetVol.label}",
-                            subtitle = "Send directly to ${targetVol.label}",
-                            accentColor = Color(0xFF38BDF8),
-                            enabled = !transferActive,
-                            onClick = {
-                                val clip = TransferClipboard(fullPath, item.name, item.isDir, TransferMode.COPY)
-                                longPressedItem = null
-                                startTransfer(clip, targetVol.rootPath, targetVol.label)
-                            }
-                        )
-                        DialogActionRow(
-                            label = "Move → ${targetVol.label}",
-                            subtitle = "Cut & transfer directly to ${targetVol.label}",
-                            accentColor = Color(0xFFFF9248),
-                            enabled = !transferActive,
-                            onClick = {
-                                val clip = TransferClipboard(fullPath, item.name, item.isDir, TransferMode.CUT)
-                                longPressedItem = null
-                                startTransfer(clip, targetVol.rootPath, targetVol.label)
-                            }
-                        )
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    DialogActionRow(
-                        label = "File Info",
-                        subtitle = "Path, size, bytes, modified date",
-                        accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        onClick = {
-                            longPressedItem = null
-                            selectedItem = item
-                        }
-                    )
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { longPressedItem = null }) {
                     Text("Close")
                 }
             }
