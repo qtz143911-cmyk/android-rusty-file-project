@@ -333,16 +333,27 @@ private fun RustyFilesScreen(
     var permanentDeleteTarget by remember { mutableStateOf<FileRow?>(null) }
     var deleting by remember { mutableStateOf(false) }
 
-    // Multi-select (persists across nested subfolders so folders within folders can be selected together)
+    // Selection state: ONLY activated via long press (Single Select or Multi-Select)
     var browseSelectMode by remember { mutableStateOf(false) }
+    var browseMultiSelect by remember { mutableStateOf(false) }
     var browseSelectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var shareTargets by remember { mutableStateOf<List<File>>(emptyList()) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
     val toggleBrowseSelect: (String) -> Unit = { path ->
-        val next = browseSelectedPaths.toMutableSet()
-        if (!next.add(path)) next.remove(path)
+        val next = if (!browseMultiSelect) {
+            if (browseSelectedPaths == setOf(path)) emptySet() else setOf(path)
+        } else {
+            val copy = browseSelectedPaths.toMutableSet()
+            if (!copy.add(path)) copy.remove(path)
+            copy
+        }
         browseSelectedPaths = next
-        browseSelectMode = next.isNotEmpty()
+        if (next.isEmpty()) {
+            browseSelectMode = false
+            browseMultiSelect = false
+        } else {
+            browseSelectMode = true
+        }
     }
 
     // Copy & Cut module state (supports single and multi-file category batches)
@@ -505,6 +516,11 @@ private fun RustyFilesScreen(
         when {
             showSettings -> showSettings = false
             activeCategory != null -> activeCategory = null
+            activeTab == AppTab.BROWSE && browseSelectMode -> {
+                browseSelectedPaths = emptySet()
+                browseSelectMode = false
+                browseMultiSelect = false
+            }
             activeTab == AppTab.BROWSE && canGoUp -> navigateBack()
             activeTab != AppTab.HOME -> activeTab = AppTab.HOME
             else -> {
@@ -569,7 +585,7 @@ private fun RustyFilesScreen(
             if (!showSettings && activeCategory == null && granted) {
                 Column {
                     // Floating Action Menu Window (auto-opens on selection or clipboard ready for Cut/Copy/Move/Paste/Perm Delete)
-                    val isBrowseSelecting = activeTab == AppTab.BROWSE && (browseSelectMode || browseSelectedPaths.isNotEmpty())
+                    val isBrowseSelecting = activeTab == AppTab.BROWSE && browseSelectMode
                     val allCurrentPaths = remember(rows, currentPath) {
                         rows.map { File(currentPath, it.name).absolutePath }.toSet()
                     }
@@ -587,15 +603,23 @@ private fun RustyFilesScreen(
                         visible = isBrowseSelecting || hasAnyClipboard,
                         selectedCount = browseSelectedPaths.size,
                         allCurrentSelected = allCurrentSelected,
+                        isMultiSelect = browseMultiSelect,
                         clipboardSummary = clipSummaryText,
                         currentDestName = destFolderLabel,
                         pasteEnabled = !transferActive,
+                        onToggleMultiSelect = { multi ->
+                            browseMultiSelect = multi
+                            if (!multi && browseSelectedPaths.size > 1) {
+                                browseSelectedPaths = setOf(browseSelectedPaths.first())
+                            }
+                        },
                         onToggleSelectAll = {
                             browseSelectedPaths = if (allCurrentSelected) {
                                 browseSelectedPaths - allCurrentPaths
                             } else {
                                 browseSelectedPaths + allCurrentPaths
                             }
+                            browseMultiSelect = true
                             browseSelectMode = true
                         },
                         onCut = {
@@ -611,6 +635,7 @@ private fun RustyFilesScreen(
                                 )
                                 browseSelectedPaths = emptySet()
                                 browseSelectMode = false
+                                browseMultiSelect = false
                                 Toast.makeText(context, "Cut ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -627,6 +652,7 @@ private fun RustyFilesScreen(
                                 )
                                 browseSelectedPaths = emptySet()
                                 browseSelectMode = false
+                                browseMultiSelect = false
                                 Toast.makeText(context, "Copy ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -643,6 +669,7 @@ private fun RustyFilesScreen(
                                 )
                                 browseSelectedPaths = emptySet()
                                 browseSelectMode = false
+                                browseMultiSelect = false
                                 Toast.makeText(context, "Move ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -693,6 +720,7 @@ private fun RustyFilesScreen(
                         onDoneSelection = {
                             browseSelectedPaths = emptySet()
                             browseSelectMode = false
+                                browseMultiSelect = false
                         }
                     )
 
@@ -1183,11 +1211,11 @@ private fun RustyFilesScreen(
                                         fullPath = itemPath,
                                         folderTint = activeFolderColor,
                                         iconSizeDp = folderIconSizeDp,
-                                        selectMode = browseSelectMode || browseSelectedPaths.isNotEmpty(),
+                                        selectMode = browseSelectMode,
                                         selected = isSel,
                                         modifier = Modifier.animateItem(),
                                         onClick = {
-                                            if (browseSelectMode || browseSelectedPaths.isNotEmpty()) {
+                                            if (browseSelectMode) {
                                                 toggleBrowseSelect(itemPath)
                                             } else if (item.isDir) {
                                                 currentPath = itemPath
@@ -1223,11 +1251,11 @@ private fun RustyFilesScreen(
                                     fullPath = itemPath,
                                     folderTint = activeFolderColor,
                                     iconSizeDp = (folderIconSizeDp * 0.78f).coerceIn(28f, 52f),
-                                    selectMode = browseSelectMode || browseSelectedPaths.isNotEmpty(),
+                                    selectMode = browseSelectMode,
                                     selected = isSel,
                                     modifier = Modifier.animateItem(),
                                     onClick = {
-                                        if (browseSelectMode || browseSelectedPaths.isNotEmpty()) {
+                                        if (browseSelectMode) {
                                             toggleBrowseSelect(itemPath)
                                         } else if (item.isDir) {
                                             currentPath = itemPath
@@ -1542,6 +1570,7 @@ private fun RustyFilesScreen(
                             confirmBatchDelete = false
                             browseSelectedPaths = emptySet()
                             browseSelectMode = false
+                            browseMultiSelect = false
                             refreshTick++
                             Toast.makeText(context, "Deleted $ok item(s)", Toast.LENGTH_SHORT).show()
                         }
@@ -1591,11 +1620,24 @@ private fun RustyFilesScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     DialogActionRow(
-                        label = "Select (Multi-select)",
+                        label = "Single Select",
+                        subtitle = "Select this item only (tap another to switch)",
+                        accentColor = Color(0xFF0EA5E9),
+                        onClick = {
+                            browseMultiSelect = false
+                            browseSelectedPaths = setOf(fullPath)
+                            browseSelectMode = true
+                            longPressedItem = null
+                        }
+                    )
+                    DialogActionRow(
+                        label = "Multi-Select",
                         subtitle = if (item.isDir) "Select multiple folders & subfolders together" else "Select multiple files or folders together",
                         accentColor = Color(0xFF8B5CF6),
                         onClick = {
-                            toggleBrowseSelect(fullPath)
+                            browseMultiSelect = true
+                            browseSelectedPaths = browseSelectedPaths + fullPath
+                            browseSelectMode = true
                             longPressedItem = null
                         }
                     )

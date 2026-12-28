@@ -133,7 +133,7 @@ object NearbyShareManager {
             NearbyShareCandidate(
                 packageName = ai.packageName,
                 className = ai.name,
-                label = ri.loadLabel(pm)?.toString().orEmpty()
+                label = ri.loadLabel(pm).toString()
             )
         }
         val best = pickBestNearbyCandidate(candidates)

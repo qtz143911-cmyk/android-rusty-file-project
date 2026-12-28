@@ -49,9 +49,11 @@ fun FloatingFileActionWindow(
     visible: Boolean,
     selectedCount: Int,
     allCurrentSelected: Boolean,
+    isMultiSelect: Boolean = true,
     clipboardSummary: String?,
     currentDestName: String,
     pasteEnabled: Boolean,
+    onToggleMultiSelect: (Boolean) -> Unit = {},
     onToggleSelectAll: () -> Unit,
     onCut: () -> Unit,
     onCopy: () -> Unit,
@@ -120,11 +122,11 @@ fun FloatingFileActionWindow(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Header bar with status, Select All, Minimize, Close
+                // Header bar with status, Single/Multi toggle, Select All, Minimize, Close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -135,11 +137,11 @@ fun FloatingFileActionWindow(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when {
-                                hasSelection -> "$selectedCount selected"
-                                hasClipboard -> clipboardSummary!!
+                                hasSelection -> if (isMultiSelect) "$selectedCount selected" else "1 selected (Single)"
+                                hasClipboard -> clipboardSummary
                                 else -> "File Actions"
                             },
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -156,17 +158,41 @@ fun FloatingFileActionWindow(
                         }
                     }
                     if (hasSelection) {
-                        Text(
-                            text = if (allCurrentSelected) "None" else "All",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                        Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                .clickable(onClick = onToggleSelectAll)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            listOf(false to "Single", true to "Multi").forEach { (multi, label) ->
+                                val active = isMultiSelect == multi
+                                Text(
+                                    text = label,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (active) accentStart else Color.Transparent)
+                                        .clickable { onToggleMultiSelect(multi) }
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        if (isMultiSelect) {
+                            Text(
+                                text = if (allCurrentSelected) "None" else "All",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                    .clickable(onClick = onToggleSelectAll)
+                                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
