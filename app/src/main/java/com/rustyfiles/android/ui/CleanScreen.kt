@@ -80,89 +80,7 @@ fun CleanDashboardScreen(
             }
         }
 
-        // Smart Scan Gradient Banner Card matching reference screenshot
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF7B8FF7), Color(0xFF0BB6D4))
-                    )
-                )
-                .clickable(enabled = !scanning) { onRunSmartScan() }
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (scanning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(30.dp),
-                    color = Color.White,
-                    strokeWidth = 3.dp
-                )
-            } else {
-                Text("✦", fontSize = 30.sp, color = Color.White)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (scanning) "Scanning storage..." else "Smart Scan",
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "Find junk, duplicates and large files in one tap.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.90f),
-                    fontSize = 13.sp
-                )
-            }
-            Text("→", fontSize = 22.sp, color = Color.White, fontWeight = FontWeight.Bold)
-        }
-
-        // Inline Smart Scan results card if scan has been executed
-        if (cleanerResult != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Scan Summary",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${cleanerResult.tempFiles.size} temp/junk files (${formatCompactGb(cleanerResult.tempBytes)}) · " +
-                        "${cleanerResult.zeroByteFiles.size} zero-byte · ${cleanerResult.emptyFolders.size} empty folders",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (cleanerResult.totalCount > 0) {
-                    Button(
-                        onClick = onCleanNow,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Clean ${cleanerResult.totalCount} items now")
-                    }
-                } else {
-                    Text(
-                        text = "Your storage looks super clean!",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF10B981)
-                    )
-                }
-            }
-        }
-
-        // Storage by Category Donut Chart Card
+        // Storage by Category Donut Chart Card (top position)
         Text(
             text = "Storage by category",
             style = MaterialTheme.typography.titleMedium,
@@ -265,6 +183,88 @@ fun CleanDashboardScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Smart Scan Gradient Banner Card (moved toward the bottom)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF7B8FF7), Color(0xFF0BB6D4))
+                    )
+                )
+                .clickable(enabled = !scanning) { onRunSmartScan() }
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (scanning) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(30.dp),
+                    color = Color.White,
+                    strokeWidth = 3.dp
+                )
+            } else {
+                Text("✦", fontSize = 30.sp, color = Color.White)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (scanning) "Scanning storage..." else "Smart Scan",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "Find junk, duplicates and large files in one tap.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontSize = 13.sp
+                )
+            }
+            Text("→", fontSize = 22.sp, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+
+        // Inline Smart Scan results card at bottom if scan has been executed
+        if (cleanerResult != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Scan Summary",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${cleanerResult.tempFiles.size} temp/junk files (${formatCompactGb(cleanerResult.tempBytes)}) · " +
+                        "${cleanerResult.zeroByteFiles.size} zero-byte · ${cleanerResult.emptyFolders.size} empty folders",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (cleanerResult.totalCount > 0) {
+                    Button(
+                        onClick = onCleanNow,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Clean ${cleanerResult.totalCount} items now")
+                    }
+                } else {
+                    Text(
+                        text = "Your storage looks super clean!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF10B981)
+                    )
                 }
             }
         }

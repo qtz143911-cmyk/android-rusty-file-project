@@ -61,6 +61,8 @@ fun FloatingFileActionWindow(
     onPaste: () -> Unit,
     onPermanentDelete: () -> Unit,
     onShare: () -> Unit,
+    canMoveToVault: Boolean = true,
+    onMoveToVault: () -> Unit = {},
     onClearClipboard: () -> Unit,
     onDoneSelection: () -> Unit,
     modifier: Modifier = Modifier
@@ -277,6 +279,18 @@ fun FloatingFileActionWindow(
                         enabled = hasSelection,
                         onClick = onShare,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Row 3: Move to Vault (for selected files or folders)
+                if (hasSelection) {
+                    FloatingActionTile(
+                        label = "Move to Vault",
+                        icon = "🔒",
+                        bgColor = Color(0xFF4F46E5),
+                        enabled = canMoveToVault,
+                        onClick = onMoveToVault,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

@@ -36,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+import com.rustyfiles.android.utils.RefreshRateHelper
+
 @Composable
 fun FullSettingsScreen(
     themeMode: AppThemeMode,
@@ -45,6 +47,9 @@ fun FullSettingsScreen(
     folderIconSizeDp: Float,
     fontScale: Float,
     gridViewDefault: Boolean,
+    refreshRateHz: Int = RefreshRateHelper.RATE_AUTO,
+    appliedRefreshRateHz: Float = 0f,
+    supportedRefreshRates: List<Int> = emptyList(),
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleMaterialYou: (Boolean) -> Unit,
     onSelectAccentColor: (String) -> Unit,
@@ -52,6 +57,7 @@ fun FullSettingsScreen(
     onChangeFolderSize: (Float) -> Unit,
     onChangeFontScale: (Float) -> Unit,
     onToggleGridViewDefault: (Boolean) -> Unit,
+    onSelectRefreshRate: (Int) -> Unit = {},
     onOpenNearbyShare: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -287,6 +293,81 @@ fun FullSettingsScreen(
                     )
                 }
             }
+        }
+
+        // Display Refresh Rate selector (Auto | 60 Hz | 90 Hz | 120 Hz)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("⚡", fontSize = 19.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Display refresh rate",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = "Choose 60 Hz, 90 Hz, or 120 Hz for smoother animations",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
+            ) {
+                RefreshRateHelper.ALL_OPTIONS.forEachIndexed { idx, hz ->
+                    val selected = refreshRateHz == hz
+                    val label = if (hz == RefreshRateHelper.RATE_AUTO) "Auto" else "$hz Hz"
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .background(
+                                if (selected) activeAccent.copy(alpha = 0.28f)
+                                else Color.Transparent
+                            )
+                            .clickable { onSelectRefreshRate(hz) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                    if (idx < RefreshRateHelper.ALL_OPTIONS.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 1.dp, height = 44.dp)
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = RefreshRateHelper.formatStatusText(
+                    targetHz = refreshRateHz,
+                    appliedHz = appliedRefreshRateHz,
+                    supportedRates = supportedRefreshRates
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp)
+            )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

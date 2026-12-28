@@ -165,6 +165,8 @@ import com.rustyfiles.android.ui.folderColorById
 import com.rustyfiles.android.utils.FileHashes
 import com.rustyfiles.android.utils.FileOpener
 import com.rustyfiles.android.utils.HashCalculator
+import com.rustyfiles.android.utils.RefreshRateHelper
+import com.rustyfiles.android.utils.VaultStorageHelper
 import com.rustyfiles.android.utils.SearchSuggestion
 import com.rustyfiles.android.utils.SmartSearchSuggester
 import androidx.compose.animation.slideInVertically
@@ -200,6 +202,12 @@ class MainActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         val prefs = getSharedPreferences("rustyfiles_prefs", Context.MODE_PRIVATE)
+        val initialRefreshRate = RefreshRateHelper.normalizePreset(
+            prefs.getInt(RefreshRateHelper.PREF_KEY_REFRESH_RATE, RefreshRateHelper.RATE_AUTO)
+        )
+        window.decorView.post {
+            RefreshRateHelper.applyRefreshRate(this, initialRefreshRate)
+        }
         setContent {
             var themeMode by remember {
                 mutableStateOf(AppThemeMode.fromId(prefs.getString("theme_mode", "dark")))
@@ -210,6 +218,13 @@ class MainActivity : ComponentActivity() {
             }
             var fontScale by remember {
                 mutableFloatStateOf(prefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.25f))
+            }
+            var refreshRateHz by remember { mutableIntStateOf(initialRefreshRate) }
+            var appliedRefreshRateHz by remember { mutableFloatStateOf(0f) }
+            var supportedRefreshRates by remember { mutableStateOf<List<Int>>(emptyList()) }
+            LaunchedEffect(resumeTick, refreshRateHz) {
+                supportedRefreshRates = RefreshRateHelper.getSupportedRefreshRates(this@MainActivity)
+                appliedRefreshRateHz = RefreshRateHelper.applyRefreshRate(this@MainActivity, refreshRateHz)
             }
             val isDarkTheme = themeMode != AppThemeMode.LIGHT
             RustyFilesTheme(
@@ -225,6 +240,9 @@ class MainActivity : ComponentActivity() {
                     materialYou = materialYou,
                     accentColorId = accentColorId,
                     fontScale = fontScale,
+                    refreshRateHz = refreshRateHz,
+                    appliedRefreshRateHz = appliedRefreshRateHz,
+                    supportedRefreshRates = supportedRefreshRates,
                     onSelectThemeMode = { next ->
                         themeMode = next
                         prefs.edit().putString("theme_mode", next.id).apply()
@@ -240,6 +258,13 @@ class MainActivity : ComponentActivity() {
                     onChangeFontScale = { next ->
                         fontScale = next
                         prefs.edit().putFloat("font_scale", next).apply()
+                    },
+                    onSelectRefreshRate = { nextHz ->
+                        val normalized = RefreshRateHelper.normalizePreset(nextHz)
+                        refreshRateHz = normalized
+                        prefs.edit().putInt(RefreshRateHelper.PREF_KEY_REFRESH_RATE, normalized).apply()
+                        appliedRefreshRateHz = RefreshRateHelper.applyRefreshRate(this@MainActivity, normalized)
+                        supportedRefreshRates = RefreshRateHelper.getSupportedRefreshRates(this@MainActivity)
                     },
                     onToggleTheme = {
                         val next = if (themeMode == AppThemeMode.LIGHT) AppThemeMode.DARK else AppThemeMode.LIGHT
@@ -262,6 +287,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val prefs = getSharedPreferences("rustyfiles_prefs", Context.MODE_PRIVATE)
+        val savedHz = RefreshRateHelper.normalizePreset(
+            prefs.getInt(RefreshRateHelper.PREF_KEY_REFRESH_RATE, RefreshRateHelper.RATE_AUTO)
+        )
+        RefreshRateHelper.applyRefreshRate(this, savedHz)
         resumeTick++
     }
 }
@@ -276,10 +306,14 @@ private fun RustyFilesScreen(
     materialYou: Boolean,
     accentColorId: String,
     fontScale: Float,
+    refreshRateHz: Int,
+    appliedRefreshRateHz: Float,
+    supportedRefreshRates: List<Int>,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleMaterialYou: (Boolean) -> Unit,
     onSelectAccentColor: (String) -> Unit,
     onChangeFontScale: (Float) -> Unit,
+    onSelectRefreshRate: (Int) -> Unit,
     onToggleTheme: () -> Unit,
     onExitApp: () -> Unit,
     hasPermission: () -> Boolean,
@@ -647,6 +681,9 @@ private fun RustyFilesScreen(
                 folderIconSizeDp = folderIconSizeDp,
                 fontScale = fontScale,
                 gridViewDefault = gridView,
+                refreshRateHz = refreshRateHz,
+                appliedRefreshRateHz = appliedRefreshRateHz,
+                supportedRefreshRates = supportedRefreshRates,
                 onSelectThemeMode = onSelectThemeMode,
                 onToggleMaterialYou = onToggleMaterialYou,
                 onSelectAccentColor = { id ->
@@ -663,6 +700,7 @@ private fun RustyFilesScreen(
                 },
                 onChangeFontScale = onChangeFontScale,
                 onToggleGridViewDefault = { gridView = it },
+                onSelectRefreshRate = onSelectRefreshRate,
                 onOpenNearbyShare = {
                     nearbySendTarget = null
                     showNearbyDialog = true
@@ -1334,6 +1372,41 @@ private fun RustyFilesScreen(
                                 shareTargets = selFilesList
                             }
                         },
+                        canMoveToVault = selFilesList.any {
+                            VaultStorageHelper.canMoveIntoVault(it.absolutePath, VaultStorageHelper.getVaultDir().absolutePath)
+                        },
+                        onMoveToVault = {
+                            if (selFilesList.isNotEmpty()) {
+                                val targets = selFilesList.toList()
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                browseMultiSelect = false
+                                scope.launch {
+                                    val vaultDir = VaultStorageHelper.getVaultDir()
+                                    val res = withContext(Dispatchers.IO) {
+                                        VaultStorageHelper.moveTargetsToVault(targets, vaultDir)
+                                    }
+                                    if (res.movedFromPaths.isNotEmpty()) {
+                                        MediaScannerConnection.scanFile(
+                                            context,
+                                            res.movedFromPaths.toTypedArray(),
+                                            null,
+                                            null
+                                        )
+                                    }
+                                    refreshTick++
+                                    val msg = when {
+                                        res.movedCount > 0 && res.skippedCount > 0 ->
+                                            "Moved ${res.movedCount} item(s) to Vault (${res.skippedCount} skipped)"
+                                        res.movedCount > 0 ->
+                                            "Moved ${res.movedCount} item(s) to Vault"
+                                        else ->
+                                            "Cannot move selected item(s) into Vault"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
                         onClearClipboard = {
                             clipboard = null
                             batchClipboardFiles = emptyList()
@@ -1642,6 +1715,41 @@ private fun RustyFilesScreen(
                         }
                     ) {
                         Text("Cut")
+                    }
+                }
+                val vaultRoot = remember { VaultStorageHelper.getVaultDir() }
+                if (VaultStorageHelper.canMoveIntoVault(fullPath, vaultRoot.absolutePath)) {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
+                        onClick = {
+                            val targetFile = File(fullPath)
+                            val targetName = item.name
+                            selectedItem = null
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    VaultStorageHelper.moveTargetsToVault(listOf(targetFile), vaultRoot)
+                                }
+                                if (res.movedFromPaths.isNotEmpty()) {
+                                    MediaScannerConnection.scanFile(
+                                        context,
+                                        res.movedFromPaths.toTypedArray(),
+                                        null,
+                                        null
+                                    )
+                                }
+                                refreshTick++
+                                Toast.makeText(
+                                    context,
+                                    if (res.movedCount > 0) "Moved $targetName to Vault"
+                                    else "Could not move $targetName to Vault",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    ) {
+                        Text("🔒 Move to Vault", maxLines = 1, fontWeight = FontWeight.Bold)
                     }
                 }
 

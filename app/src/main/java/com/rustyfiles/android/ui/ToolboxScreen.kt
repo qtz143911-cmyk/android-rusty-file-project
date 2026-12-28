@@ -478,64 +478,6 @@ fun ToolboxScreen(
                 Text("›", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDCFA63))
             }
 
-            // Used most pinned row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Used most", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
-                Text("Hold a tool to pin it", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFF475569))
-            }
-            val pinnedTools = remember(pinnedIds) {
-                pinnedIds.mapNotNull { id -> ToolboxCatalog.allTools.find { it.id == id } }.take(4)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                pinnedTools.forEach { tool ->
-                    val pal = darkPaletteFor(tool.category)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Brush.verticalGradient(listOf(pal.bgStart, pal.bgEnd)))
-                            .border(1.dp, pal.border.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                            .clickable { openTool(tool) }
-                            .padding(horizontal = 6.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(pal.badgeBg)
-                                .border(1.2.dp, pal.border, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = tool.category.glyph.take(3),
-                                fontSize = if (tool.category.glyph.length > 2) 10.sp else 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = pal.border
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = tool.name,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFF1F5F9),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 12.5.sp
-                        )
-                    }
-                }
-            }
-
             // All tools 2-column colorful DARK jewel-tone category cards popping against light background
             Text("All tools", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
             ToolCategory.entries.chunked(2).forEach { pair ->
