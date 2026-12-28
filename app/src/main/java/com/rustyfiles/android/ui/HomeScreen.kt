@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -49,13 +50,6 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-
-private data class HomeToolShortcut(
-    val label: String,
-    val bgColor: Color,
-    val iconKey: String,
-    val onClick: () -> Unit
-)
 
 @Composable
 fun HomeDashboardScreen(
@@ -187,7 +181,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Categories (compact 3-column expressive pastel shaped cards)
+        // Categories (compact 3-column colorful boxes with uniform height)
         Text(
             text = "Categories",
             fontSize = 18.sp,
@@ -209,11 +203,14 @@ fun HomeDashboardScreen(
             val tiles: List<@Composable (Modifier) -> Unit> = buildList {
                 categoryOrder.forEach { cat ->
                     val count = scanSummary.stats[cat]?.count ?: 0L
+                    val (cardBg, cardBorder, badgeBg) = homeCategoryPalette(cat.name)
                     add { mod ->
                         ExpressiveCategoryTile(
                             title = cat.label,
                             countText = count.toString(),
-                            bgColor = cat.color,
+                            bgColor = badgeBg,
+                            cardBg = cardBg,
+                            cardBorder = cardBorder,
                             shapeKind = cat.name,
                             iconKey = cat.name,
                             modifier = mod,
@@ -221,11 +218,14 @@ fun HomeDashboardScreen(
                         )
                     }
                 }
+                val (dlBg, dlBorder, dlBadge) = homeCategoryPalette("DOWNLOADS")
                 add { mod ->
                     ExpressiveCategoryTile(
                         title = "Downloads",
-                        countText = null,
-                        bgColor = Color(0xFFF9BA90),
+                        countText = "Folder",
+                        bgColor = dlBadge,
+                        cardBg = dlBg,
+                        cardBorder = dlBorder,
                         shapeKind = "CIRCLE",
                         iconKey = "DOWNLOADS",
                         modifier = mod,
@@ -247,65 +247,6 @@ fun HomeDashboardScreen(
                     }
                     repeat(3 - rowTiles.size) {
                         Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        // Tools (4-column circular pastel icon buttons)
-        Text(
-            text = "Tools",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        val homeTools = listOf(
-            HomeToolShortcut("Clean up", Color(0xFF7CE0CE), "CLEAN", onOpenClean),
-            HomeToolShortcut("Vault", Color(0xFFC4B5FD), "VAULT", onOpenVault),
-            HomeToolShortcut("Toolbox", Color(0xFFF9A8B8), "TOOLBOX", onOpenToolbox),
-            HomeToolShortcut("Nearby", Color(0xFF7DD3FC), "NEARBY", onOpenNearbyShare),
-            HomeToolShortcut("Browse", Color(0xFF93C5FD), "BROWSE", onOpenStorage),
-            HomeToolShortcut("Scan", Color(0xFFFCD36D), "SCAN", onOpenScanner),
-            HomeToolShortcut("Settings", Color(0xFFFCA58A), "SETTINGS", onOpenSettings),
-            HomeToolShortcut("Search", Color(0xFFF9BA90), "SEARCH", onSearchClick)
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            homeTools.chunked(4).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    row.forEach { item ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { item.onClick() }
-                                .padding(vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clip(CircleShape)
-                                    .background(item.bgColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                HomeToolGlyph(key = item.iconKey, tint = Color(0xFF14181F))
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = item.label,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                        }
                     }
                 }
             }
@@ -484,11 +425,24 @@ private fun HomeStorageSplitCard(
     }
 }
 
+private fun homeCategoryPalette(key: String): Triple<Color, Color, Color> = when (key) {
+    "IMAGES" -> Triple(Color(0xFF3E1430), Color(0xFFF472B6), Color(0xFFF9A8D4))
+    "VIDEOS" -> Triple(Color(0xFF3F1D14), Color(0xFFFB923C), Color(0xFFFDBA74))
+    "AUDIO" -> Triple(Color(0xFF281748), Color(0xFFA78BFA), Color(0xFFC4B5FD))
+    "DOCUMENTS" -> Triple(Color(0xFF102A4C), Color(0xFF60A5FA), Color(0xFF93C5FD))
+    "PDFS" -> Triple(Color(0xFF43131A), Color(0xFFFB7185), Color(0xFFFDA4AF))
+    "ARCHIVES" -> Triple(Color(0xFF3B2A0C), Color(0xFFFBBF24), Color(0xFFFCD34D))
+    "APKS" -> Triple(Color(0xFF0C3530), Color(0xFF2DD4BF), Color(0xFF5EEAD4))
+    else -> Triple(Color(0xFF0D2E42), Color(0xFF38BDF8), Color(0xFF7DD3FC)) // Downloads
+}
+
 @Composable
 private fun ExpressiveCategoryTile(
     title: String,
     countText: String?,
     bgColor: Color,
+    cardBg: Color,
+    cardBorder: Color,
     shapeKind: String,
     iconKey: String,
     modifier: Modifier = Modifier,
@@ -496,12 +450,18 @@ private fun ExpressiveCategoryTile(
 ) {
     Column(
         modifier = modifier
+            .height(98.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(cardBg, cardBg.copy(alpha = 0.88f))
+                )
+            )
+            .border(1.dp, cardBorder.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
             .clickable { onClick() }
             .padding(horizontal = 6.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier.size(40.dp),
@@ -659,27 +619,6 @@ private fun CategoryTileGlyph(key: String, tint: Color) {
             }
         }
     }
-}
-
-@Composable
-private fun HomeToolGlyph(key: String, tint: Color) {
-    val label = when (key) {
-        "CLEAN" -> "🧹"
-        "VAULT" -> "🔒"
-        "TOOLBOX" -> "🧰"
-        "NEARBY" -> "((•))"
-        "BROWSE" -> "🗂"
-        "SCAN" -> "⊞"
-        "SETTINGS" -> "⚙"
-        "SEARCH" -> "🔍"
-        else -> "•"
-    }
-    Text(
-        text = label,
-        fontSize = if (key == "NEARBY") 13.sp else 20.sp,
-        fontWeight = FontWeight.ExtraBold,
-        color = tint
-    )
 }
 
 internal fun formatCompactGb(bytes: Long): String {

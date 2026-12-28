@@ -267,6 +267,61 @@ object ToolboxEngine {
                     val out = mergePdfs(inputFiles.take(2), interleave = true)
                     ToolRunResult(true, "Interleaved front & back scans: ${out.name}", outputFile = out)
                 }
+                "pdf_to_text" -> {
+                    val f = first ?: return ToolRunResult(false, "Select a PDF")
+                    val extracted = PdfTextAndBookmarks.extractPdfText(f)
+                    val out = uniqueOut("${f.nameWithoutExtension}.txt")
+                    out.writeText(extracted, Charsets.UTF_8)
+                    val preview = if (extracted.length > 900) extracted.take(900) + "\n..." else extracted
+                    ToolRunResult(
+                        true,
+                        "Extracted text (${extracted.length} chars) to ${out.name}",
+                        outputFile = out,
+                        textReport = preview
+                    )
+                }
+                "pdf_bookmarks" -> {
+                    val f = first ?: return ToolRunResult(false, "Select a PDF")
+                    val existing = runCatching { PdfTextAndBookmarks.readPdfBookmarks(f) }.getOrDefault(emptyList())
+                    val trimmed = paramText.trim()
+                    if (trimmed.isEmpty()) {
+                        val report = if (existing.isEmpty()) {
+                            "No bookmarks found in ${f.name}.\n\nEnter entries like:\nIntro:1\nChapter 1:2\nSummary:4\n(or type 'clear' to remove all bookmarks)"
+                        } else {
+                            "Current bookmarks (${existing.size}):\n" +
+                                existing.joinToString("\n") { "• ${it.title}  →  Page ${it.pageNumber}" }
+                        }
+                        ToolRunResult(true, "Found ${existing.size} bookmark(s)", textReport = report)
+                    } else {
+                        val parsed = PdfTextAndBookmarks.parseBookmarkSpec(trimmed)
+                        val out = uniqueOut("${f.nameWithoutExtension}_bookmarked.pdf")
+                        val count = PdfTextAndBookmarks.writePdfBookmarks(f, out, parsed)
+                        val report = if (count == 0) {
+                            "Cleared all PDF outline bookmarks."
+                        } else {
+                            "Saved $count bookmark(s):\n" +
+                                parsed.joinToString("\n") { "• ${it.title}  →  Page ${it.pageNumber}" }
+                        }
+                        ToolRunResult(true, if (count == 0) "Bookmarks cleared: ${out.name}" else "Updated $count bookmark(s): ${out.name}", outputFile = out, textReport = report)
+                    }
+                }
+                "photos_to_gif" -> {
+                    if (inputFiles.isEmpty()) return ToolRunResult(false, "Select 1 or more photos")
+                    val rawDelay = paramText.trim().lowercase(Locale.US)
+                    val delayMs = when {
+                        rawDelay.endsWith("ms") -> rawDelay.removeSuffix("ms").trim().toIntOrNull()
+                        rawDelay.endsWith("s") -> rawDelay.removeSuffix("s").trim().toFloatOrNull()?.times(1000f)?.toInt()
+                        else -> rawDelay.toIntOrNull()
+                    }?.coerceIn(50, 10_000) ?: 500
+                    val out = uniqueOut("${inputFiles.first().nameWithoutExtension}_anim.gif")
+                    val frameCount = AnimatedGifEncoder.encodePhotosToGif(inputFiles, out, delayMs)
+                    ToolRunResult(
+                        true,
+                        "Created animated GIF ($frameCount frames, ${delayMs}ms/frame): ${out.name}",
+                        outputFile = out,
+                        textReport = "Frames: $frameCount\nDelay: ${delayMs} ms\nSize: ${formatBytesReadable(out.length())}\nSaved to: Downloads/RustyFiles_Tools/${out.name}"
+                    )
+                }
 
                 // Video / Audio
                 "aud_details" -> {
@@ -331,8 +386,10 @@ object ToolboxEngine {
                 "vid_enhance",
                 "vid_compress", "vid_convert", "vid_volume", "vid_denoise",
                 "vid_speed", "vid_resize_rotate", "vid_crop", "vid_fit_frame",
-                "vid_add_music", "vid_logo", "vid_join", "vid_to_gif",
-                "aud_convert", "aud_volume", "aud_denoise", "aud_speed", "aud_join" -> {
+                "vid_add_music", "vid_burn_subs", "vid_logo", "vid_join",
+                "vid_slideshow", "vid_to_gif",
+                "aud_convert", "aud_volume", "aud_denoise", "aud_speed",
+                "aud_add_music", "aud_join" -> {
                     ToolboxFfmpegEngine.executeTool(tool, inputFiles, paramText, ::uniqueOut)
                 }
 

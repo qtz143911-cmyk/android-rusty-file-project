@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,7 +63,7 @@ import com.rustyfiles.android.toolbox.ToolboxEngine
 import java.io.File
 import java.util.Locale
 
-private val PIE_PALETTE = listOf(
+private val BAR_PALETTE = listOf(
     Color(0xFF6366F1), // Indigo
     Color(0xFF06B6D4), // Cyan
     Color(0xFF10B981), // Emerald
@@ -69,10 +71,10 @@ private val PIE_PALETTE = listOf(
     Color(0xFFF43F5E), // Rose
     Color(0xFF8B5CF6), // Violet
     Color(0xFF0EA5E9), // Sky
-    Color(0xFF64748B)  // Slate (Other / Loose files)
+    Color(0xFF94A3B8)  // Slate (Other / Loose files)
 )
 
-private data class PieSlice(
+private data class StorageBarItem(
     val label: String,
     val bytes: Long,
     val percent: Float,
@@ -115,25 +117,19 @@ fun AnalyzerBottomLeftDock(
         Canvas(modifier = Modifier.size(17.dp)) {
             val w = size.width
             val h = size.height
-            val stroke = Stroke(width = w * 0.14f, cap = StrokeCap.Round)
-            drawArc(
-                color = Color.White,
-                startAngle = -90f,
-                sweepAngle = 210f,
-                useCenter = false,
-                topLeft = Offset(w * 0.08f, h * 0.08f),
-                size = Size(w * 0.84f, h * 0.84f),
-                style = stroke
-            )
-            drawArc(
-                color = Color(0xFFDCFA63),
-                startAngle = 132f,
-                sweepAngle = 126f,
-                useCenter = false,
-                topLeft = Offset(w * 0.08f, h * 0.08f),
-                size = Size(w * 0.84f, h * 0.84f),
-                style = stroke
-            )
+            val barW = w * 0.19f
+            val heights = listOf(0.46f, 0.90f, 0.66f)
+            val colors = listOf(Color.White.copy(alpha = 0.85f), Color(0xFFDCFA63), Color.White)
+            heights.forEachIndexed { idx, frac ->
+                val x = w * (0.09f + idx * 0.31f)
+                val bh = h * frac
+                drawRoundRect(
+                    color = colors[idx],
+                    topLeft = Offset(x, h - bh),
+                    size = Size(barW, bh),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                )
+            }
         }
         Text(
             text = "Analyzer",
@@ -254,14 +250,14 @@ fun StorageAnalyzerPieDialog(
         selectedPaths = next
     }
 
-    val slices = remember(result) {
-        if (result == null || result.totalBytes <= 0L) return@remember emptyList<PieSlice>()
+    val bars = remember(result) {
+        if (result == null || result.totalBytes <= 0L) return@remember emptyList<StorageBarItem>()
         val top = result.folders.take(6).mapIndexed { i, f ->
-            PieSlice(
+            StorageBarItem(
                 label = f.name,
                 bytes = f.totalBytes,
                 percent = f.percentOfVolume,
-                color = PIE_PALETTE[i % (PIE_PALETTE.size - 1)],
+                color = BAR_PALETTE[i % (BAR_PALETTE.size - 1)],
                 path = f.path
             )
         }
@@ -270,24 +266,25 @@ fun StorageAnalyzerPieDialog(
         val out = top.toMutableList()
         if (otherBytes > 0L) {
             out.add(
-                PieSlice(
-                    label = if (otherFoldersBytes > 0L) "Other & Files" else "Files here",
+                StorageBarItem(
+                    label = if (otherFoldersBytes > 0L) "Other" else "Files",
                     bytes = otherBytes,
                     percent = (otherBytes.toFloat() / result.totalBytes.coerceAtLeast(1L)).coerceIn(0f, 1f),
-                    color = PIE_PALETTE.last()
+                    color = BAR_PALETTE.last()
                 )
             )
         }
         out
     }
 
-    var selectedSliceIdx by remember(result) { mutableStateOf<Int?>(null) }
+    var selectedBarIdx by remember(result) { mutableStateOf<Int?>(null) }
+    var actionMenuExpanded by remember { mutableStateOf(false) }
     var animTarget by remember(result) { mutableStateOf(0f) }
     LaunchedEffect(result) { animTarget = 1f }
-    val sweepFactor by animateFloatAsState(
+    val barGrowFactor by animateFloatAsState(
         targetValue = animTarget,
-        animationSpec = tween(durationMillis = 780, easing = FastOutSlowInEasing),
-        label = "pie_sweep"
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "bar_grow"
     )
 
     val isRust = result?.engineUsed?.startsWith("Rust") == true
@@ -472,144 +469,222 @@ fun StorageAnalyzerPieDialog(
                 } else if (result == null) {
                     Text("Unable to read this folder.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    // Animated Modern Canvas Donut / Pie Chart
-                    val focused = selectedSliceIdx?.let { slices.getOrNull(it) }
-                    if (result.totalBytes > 0L) {
-                        Box(
-                            modifier = Modifier.size(176.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.size(168.dp)) {
-                                val strokeW = 24.dp.toPx()
-                                val inset = strokeW / 2f
-                                val arcSize = Size(size.width - strokeW, size.height - strokeW)
-                                val topLeft = Offset(inset, inset)
-
-                                drawArc(
-                                    color = Color.Gray.copy(alpha = 0.14f),
-                                    startAngle = 0f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    topLeft = topLeft,
-                                    size = arcSize,
-                                    style = Stroke(width = strokeW)
-                                )
-
-                                var startAngle = -90f
-                                val gap = if (slices.size > 1) 2.5f else 0f
-                                slices.forEachIndexed { idx, slice ->
-                                    val rawSweep = (slice.percent * 360f * sweepFactor)
-                                    val sweep = (rawSweep - gap).coerceAtLeast(1.5f)
-                                    val isSel = selectedSliceIdx == idx
-                                    drawArc(
-                                        color = if (selectedSliceIdx == null || isSel) slice.color else slice.color.copy(alpha = 0.35f),
-                                        startAngle = startAngle,
-                                        sweepAngle = sweep,
-                                        useCenter = false,
-                                        topLeft = topLeft,
-                                        size = arcSize,
-                                        style = Stroke(
-                                            width = if (isSel) strokeW + 6.dp.toPx() else strokeW,
-                                            cap = StrokeCap.Butt
-                                        )
+                    // Animated Thin Vertical Bar Graph (replaces pie chart)
+                    val focused = selectedBarIdx?.let { bars.getOrNull(it) }
+                    if (result.totalBytes > 0L && bars.isNotEmpty()) {
+                        val maxBarBytes = bars.maxOf { it.bytes }.coerceAtLeast(1L)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color(0xFF0F172A), Color(0xFF172033))
                                     )
-                                    startAngle += rawSweep
+                                )
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = focused?.label ?: "Total Used",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF94A3B8),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = ToolboxEngine.formatBytesReadable(focused?.bytes ?: result.totalBytes),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = focused?.color ?: Color(0xFFF8FAFC)
+                                    )
                                 }
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = focused?.label ?: "Total Used",
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = ToolboxEngine.formatBytesReadable(focused?.bytes ?: result.totalBytes),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = focused?.color ?: MaterialTheme.colorScheme.onSurface
-                                )
                                 Text(
                                     text = if (focused != null) {
-                                        String.format(Locale.US, "%.1f%%", focused.percent * 100f)
+                                        String.format(Locale.US, "%.1f%% of dir", focused.percent * 100f)
                                     } else {
                                         "${result.folders.size} dir · ${result.looseFiles.size} file"
                                     },
-                                    fontSize = 9.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = focused?.color ?: Color(0xFF38BDF8)
                                 )
                             }
-                        }
 
-                        // Modern Canvas API stacked proportional bar for all subfolders inside
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.Gray.copy(alpha = 0.14f))
-                        ) {
-                            var x = 0f
-                            val h = size.height
-                            slices.forEach { slice ->
-                                val w = (size.width * slice.percent * sweepFactor).coerceAtLeast(2f)
-                                drawRoundRect(
-                                    color = slice.color,
-                                    topLeft = Offset(x, 0f),
-                                    size = Size(w.coerceAtMost(size.width - x), h),
-                                    cornerRadius = CornerRadius(4f, 4f)
-                                )
-                                x += w
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(126.dp)
+                            ) {
+                                // Subtle horizontal grid lines
+                                Canvas(modifier = Modifier.matchParentSize()) {
+                                    val gridColor = Color(0xFF334155).copy(alpha = 0.55f)
+                                    for (step in 0..3) {
+                                        val y = size.height * (step / 3f)
+                                        drawLine(
+                                            color = gridColor,
+                                            start = Offset(0f, y),
+                                            end = Offset(size.width, y),
+                                            strokeWidth = 1.dp.toPx()
+                                        )
+                                    }
+                                }
+                                // Thin vertical bars evenly spaced with tap focus
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(126.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    bars.forEachIndexed { idx, item ->
+                                        val ratio = (item.bytes.toFloat() / maxBarBytes.toFloat()).coerceIn(0.05f, 1f)
+                                        val isSel = selectedBarIdx == idx
+                                        val barColor = if (selectedBarIdx == null || isSel) item.color else item.color.copy(alpha = 0.35f)
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    selectedBarIdx = if (isSel) null else idx
+                                                },
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Bottom
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(if (isSel) 14.dp else 10.dp)
+                                                    .height(110.dp),
+                                                contentAlignment = Alignment.BottomCenter
+                                            ) {
+                                                Canvas(
+                                                    modifier = Modifier
+                                                        .width(if (isSel) 14.dp else 10.dp)
+                                                        .height(110.dp)
+                                                ) {
+                                                    val r = CornerRadius(size.width / 2f, size.width / 2f)
+                                                    drawRoundRect(
+                                                        color = Color(0xFF1E293B),
+                                                        size = size,
+                                                        cornerRadius = r
+                                                    )
+                                                    val h = (size.height * ratio * barGrowFactor).coerceAtLeast(size.width)
+                                                    drawRoundRect(
+                                                        color = barColor,
+                                                        topLeft = Offset(0f, size.height - h),
+                                                        size = Size(size.width, h),
+                                                        cornerRadius = r
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = item.label.take(5),
+                                                fontSize = 8.sp,
+                                                fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium,
+                                                color = if (isSel) item.color else Color(0xFFCBD5E1),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Clip
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Tabular Action Grid: Cut | Copy | Move | Paste | Delete
-                    Column(
+                    // Single-line Action Bar: Cut | Copy | Move | More ▾ (popup menu)
+                    val hasSel = selectedFiles.isNotEmpty()
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val hasSel = selectedFiles.isNotEmpty()
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            AnalyzerTableCell("Cut", Color(0xFF7C3AED), hasSel, Modifier.weight(1f)) {
-                                onCutSelected(selectedFiles)
-                                selectedPaths = emptySet()
-                            }
-                            AnalyzerTableDivider()
-                            AnalyzerTableCell("Copy", Color(0xFF2563EB), hasSel, Modifier.weight(1f)) {
-                                onCopySelected(selectedFiles)
-                                selectedPaths = emptySet()
-                            }
-                            AnalyzerTableDivider()
-                            AnalyzerTableCell("Move", Color(0xFF0891B2), hasSel, Modifier.weight(1f)) {
-                                onMoveSelected(selectedFiles)
-                                selectedPaths = emptySet()
-                            }
+                        AnalyzerTableCell("Cut", Color(0xFF7C3AED), hasSel, Modifier.weight(1f)) {
+                            onCutSelected(selectedFiles)
+                            selectedPaths = emptySet()
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            AnalyzerTableCell(
-                                label = if (hasClipboard) "Paste (${clipboardSummary?.take(8) ?: "clip"})" else "Paste",
-                                color = Color(0xFF10B981),
-                                enabled = hasClipboard,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                onPasteHere()
+                        AnalyzerTableDivider()
+                        AnalyzerTableCell("Copy", Color(0xFF2563EB), hasSel, Modifier.weight(1f)) {
+                            onCopySelected(selectedFiles)
+                            selectedPaths = emptySet()
+                        }
+                        AnalyzerTableDivider()
+                        AnalyzerTableCell("Move", Color(0xFF0891B2), hasSel, Modifier.weight(1f)) {
+                            onMoveSelected(selectedFiles)
+                            selectedPaths = emptySet()
+                        }
+                        AnalyzerTableDivider()
+                        Box(modifier = Modifier.weight(1.08f)) {
+                            AnalyzerTableCell("More ▾", Color(0xFF10B981), enabled = true, modifier = Modifier.fillMaxWidth()) {
+                                actionMenuExpanded = true
                             }
-                            AnalyzerTableDivider()
-                            AnalyzerTableCell(
-                                label = if (hasSel) "Delete (${selectedFiles.size})" else "Delete",
-                                color = Color(0xFFEF4444),
-                                enabled = hasSel,
-                                modifier = Modifier.weight(1f)
+                            DropdownMenu(
+                                expanded = actionMenuExpanded,
+                                onDismissRequest = { actionMenuExpanded = false }
                             ) {
-                                onDeleteSelected(selectedFiles)
-                                selectedPaths = emptySet()
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (hasClipboard) "Paste (${clipboardSummary?.take(12) ?: "clip"})" else "Paste here",
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (hasClipboard) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    enabled = hasClipboard,
+                                    onClick = {
+                                        actionMenuExpanded = false
+                                        onPasteHere()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (hasSel) "Permanent Delete (${selectedFiles.size})" else "Permanent Delete",
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (hasSel) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    enabled = hasSel,
+                                    onClick = {
+                                        actionMenuExpanded = false
+                                        onDeleteSelected(selectedFiles)
+                                        selectedPaths = emptySet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Select All") },
+                                    enabled = result.folders.isNotEmpty() || result.looseFiles.isNotEmpty(),
+                                    onClick = {
+                                        actionMenuExpanded = false
+                                        selectedPaths = (result.folders.map { it.path } + result.looseFiles.map { it.path }).toSet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Clear Selection") },
+                                    enabled = hasSel,
+                                    onClick = {
+                                        actionMenuExpanded = false
+                                        selectedPaths = emptySet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rescan") },
+                                    onClick = {
+                                        actionMenuExpanded = false
+                                        onRescan()
+                                    }
+                                )
                             }
                         }
                     }
@@ -624,7 +699,7 @@ fun StorageAnalyzerPieDialog(
                             modifier = Modifier.fillMaxWidth()
                         )
                         result.folders.forEachIndexed { idx, folder ->
-                            val barColor = PIE_PALETTE[idx % PIE_PALETTE.size]
+                            val barColor = BAR_PALETTE[idx % BAR_PALETTE.size]
                             val isChecked = folder.path in selectedPaths
                             Row(
                                 modifier = Modifier

@@ -6,61 +6,84 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Soft drop shadow under folder -->
+    <!-- Soft drop shadow beneath emblem -->
     <path
-        android:fillColor="#40000000"
-        android:pathData="M28,74C28,72.9 28.9,72 30,72H78C79.1,72 80,72.9 80,74V77C80,79.2 78.2,81 76,81H32C29.8,81 28,79.2 28,77V74Z" />
+        android:fillColor="#55000000"
+        android:pathData="M28,75C28,73.3 29.3,72 31,72H77C78.7,72 80,73.3 80,75V77.5C80,79.9 78,82 75.5,82H32.5C30,82 28,79.9 28,77.5V75Z" />
 
-    <!-- Back folder flap -->
+    <!-- Folder back tab -->
     <path
-        android:pathData="M26,35C26,32.2 28.2,30 31,30H46.5C48.1,30 49.6,30.7 50.6,32L54,36H77C79.8,36 82,38.2 82,41V70C82,73.3 79.3,76 76,76H32C28.7,76 26,73.3 26,70V35Z">
+        android:pathData="M26,33.5C26,30.5 28.5,28 31.5,28H46.2C48,28 49.7,28.8 50.8,30.2L54.2,34.5H76.5C79.5,34.5 82,37 82,40V70C82,73.3 79.3,76 76,76H32C28.7,76 26,73.3 26,70V33.5Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
                 android:startX="26"
-                android:startY="30"
+                android:startY="28"
                 android:endX="82"
                 android:endY="76">
-                <item android:color="#0284C7" android:offset="0" />
-                <item android:color="#0369A1" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Crisp white document sheet peeking inside -->
-    <path
-        android:fillColor="#E8F4FD"
-        android:pathData="M33,40C33,38.3 34.3,37 36,37H72C73.7,37 75,38.3 75,40V52H33V40Z" />
-
-    <!-- Subtle orange accent stripe on document -->
-    <path
-        android:fillColor="#FF9248"
-        android:pathData="M38,41.5C38,40.7 38.7,40 39.5,40H54.5C55.3,40 56,40.7 56,41.5C56,42.3 55.3,43 54.5,43H39.5C38.7,43 38,42.3 38,41.5Z" />
-
-    <!-- Front folder body -->
-    <path
-        android:pathData="M24,47C24,44.2 26.2,42 29,42H79C81.8,42 84,44.2 84,47V70C84,74.4 80.4,78 76,78H32C27.6,78 24,74.4 24,70V47Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="24"
-                android:startY="42"
-                android:endX="84"
-                android:endY="78">
-                <item android:color="#38BDF8" android:offset="0" />
-                <item android:color="#0EA5E9" android:offset="0.55" />
+                <item android:color="#4F46E5" android:offset="0" />
                 <item android:color="#0284C7" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Glossy top rim highlight -->
+    <!-- Peeking crisp file edge inside folder -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M33,38.5C33,36.8 34.3,35.5 36,35.5H72C73.7,35.5 75,36.8 75,38.5V48H33V38.5Z" />
+
+    <!-- Coral-amber accent strip on peeking sheet -->
+    <path
+        android:fillColor="#FB923C"
+        android:pathData="M38,39.3C38,38.6 38.6,38 39.3,38H55.7C56.4,38 57,38.6 57,39.3C57,40 56.4,40.6 55.7,40.6H39.3C38.6,40.6 38,40 38,39.3Z" />
+
+    <!-- Sleek modern front folder body -->
+    <path
+        android:pathData="M24,44.5C24,41.5 26.5,39 29.5,39H78.5C81.5,39 84,41.5 84,44.5V69.5C84,74.2 80.2,78 75.5,78H32.5C27.8,78 24,74.2 24,69.5V44.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="39"
+                android:endX="84"
+                android:endY="78">
+                <item android:color="#06B6D4" android:offset="0" />
+                <item android:color="#2563EB" android:offset="0.58" />
+                <item android:color="#6D28D9" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glowing top rim highlight -->
     <path
         android:fillColor="#66FFFFFF"
-        android:pathData="M31,45C31,44.4 31.4,44 32,44H76C76.6,44 77,44.4 77,45C77,45.6 76.6,46 76,46H32C31.4,46 31,45.6 31,45Z" />
+        android:pathData="M31.5,41.5C31.5,40.9 31.9,40.5 32.5,40.5H75.5C76.1,40.5 76.5,40.9 76.5,41.5C76.5,42.1 76.1,42.5 75.5,42.5H32.5C31.9,42.5 31.5,42.1 31.5,41.5Z" />
 
-    <!-- Minimal geometric 'R' emblem accent -->
+    <!-- Crisp geometric 'AS' shadow -->
+    <path
+        android:fillColor="#38000000"
+        android:fillType="evenOdd"
+        android:pathData="M40.8,50.0H45.4L52.6,70.0H47.9L46.4,65.6H39.8L38.3,70.0H33.6L40.8,50.0ZM41.0,61.8H45.2L43.1,55.2Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M71.8,54.8C71.8,52.8 69.0,51.9 65.4,51.9C61.8,51.9 59.2,53.2 59.2,55.7C59.2,58.4 62.1,59.1 65.6,59.8C69.4,60.6 72.3,61.7 72.3,64.5C72.3,66.8 69.4,67.7 65.4,67.7C61.8,67.7 59.1,66.7 58.9,64.8"
+        android:strokeWidth="4.2"
+        android:strokeColor="#38000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Crisp bold geometric 'A' -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M45,54C45,52.9 45.9,52 47,52H56C60.4,52 63.5,54.6 63.5,58.5C63.5,61.3 61.9,63.5 59.3,64.4L63.5,71.2C64,72 63.4,73 62.5,73H59.6C59.1,73 58.6,72.7 58.3,72.2L54.7,65.8H50V71.5C50,72.3 49.3,73 48.5,73H46.5C45.7,73 45,72.3 45,71.5V54ZM50,56.5V61.6H55.5C57.5,61.6 58.6,60.5 58.6,59C58.6,57.5 57.5,56.5 55.5,56.5H50Z" />
+        android:fillType="evenOdd"
+        android:pathData="M40.8,48.5H45.4L52.6,68.5H47.9L46.4,64.1H39.8L38.3,68.5H33.6L40.8,48.5ZM41.0,60.3H45.2L43.1,53.7Z" />
+
+    <!-- Crisp bold geometric 'S' -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M71.8,53.3C71.8,51.3 69.0,50.4 65.4,50.4C61.8,50.4 59.2,51.7 59.2,54.2C59.2,56.9 62.1,57.6 65.6,58.3C69.4,59.1 72.3,60.2 72.3,63.0C72.3,65.3 69.4,66.2 65.4,66.2C61.8,66.2 59.1,65.2 58.9,63.3"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

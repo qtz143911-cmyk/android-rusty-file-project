@@ -163,6 +163,75 @@ object ToolboxFfmpegEngine {
         }
     }
 
+    fun escapeFilterPath(path: String): String = path
+        .replace("\\", "/")
+        .replace(":", "\\:")
+        .replace("'", "\\'")
+        .replace(",", "\\,")
+
+    fun escapeDrawtext(text: String): String = text
+        .replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("'", "\\'")
+        .replace("%", "\\%")
+        .replace("\n", " ")
+
+    fun buildBurnSubtitlesArgs(
+        videoPath: String,
+        outputPath: String,
+        subtitlePath: String? = null,
+        captionText: String? = null
+    ): List<String> {
+        val vf = when {
+            !subtitlePath.isNullOrBlank() -> "subtitles='${escapeFilterPath(subtitlePath)}'"
+            !captionText.isNullOrBlank() ->
+                "drawtext=text='${escapeDrawtext(captionText.trim())}':fontcolor=white:fontsize=h/20:box=1:boxcolor=black@0.55:boxborderw=10:x=(w-text_w)/2:y=h-th-48"
+            else -> throw IllegalArgumentException("Pick an SRT/ASS/VTT subtitle file or enter caption text.")
+        }
+        return listOf(
+            "-y", "-i", videoPath,
+            "-vf", vf,
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-c:a", "copy",
+            outputPath
+        )
+    }
+
+    fun buildSlideshowArgs(
+        listFilePath: String,
+        outputPath: String,
+        width: Int = 1280,
+        height: Int = 720,
+        fps: Int = 30
+    ): List<String> = listOf(
+        "-y", "-f", "concat", "-safe", "0", "-i", listFilePath,
+        "-vf", "scale=$width:$height:force_original_aspect_ratio=decrease,pad=$width:$height:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p",
+        "-r", fps.toString(),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        outputPath
+    )
+
+    fun buildMixAudioArgs(
+        voicePath: String,
+        musicPath: String,
+        outputPath: String,
+        bgVolumeFactor: Float = 0.35f
+    ): List<String> {
+        val bg = String.format(Locale.US, "%.2f", bgVolumeFactor.coerceIn(0.05f, 1.5f))
+        return listOf(
+            "-y",
+            "-i", voicePath,
+            "-stream_loop", "-1",
+            "-i", musicPath,
+            "-filter_complex", "[0:a]volume=1.00[a0];[1:a]volume=$bg[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[out]",
+            "-map", "[out]",
+            "-c:a", "aac", "-b:a", "192k",
+            outputPath
+        )
+    }
+
     fun executeTool(
         tool: ToolboxItem,
         inputFiles: List<File>,
@@ -171,6 +240,10 @@ object ToolboxFfmpegEngine {
     ): ToolRunResult {
         val first = inputFiles.firstOrNull() ?: return ToolRunResult(false, "Select an input file first")
         val stem = first.nameWithoutExtension
+        val videoExts = setOf("mp4", "mkv", "mov", "avi", "webm", "m4v", "3gp")
+        val audioExts = setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus")
+        val subExts = setOf("srt", "ass", "vtt")
+        val imgExts = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif", "heic", "heif")
 
         val pair: Pair<File, List<String>> = when (tool.id) {
             "vid_enhance" -> {
@@ -240,19 +313,54 @@ object ToolboxFfmpegEngine {
                 out to buildVideoToGifArgs(first.absolutePath, out.absolutePath)
             }
             "vid_add_music" -> {
-                if (inputFiles.size < 2) return ToolRunResult(false, "Select a video file and an audio file")
-                val out = uniqueOut("${stem}_music.mp4")
+                val vidFile = inputFiles.firstOrNull { it.extension.lowercase(Locale.US) in videoExts } ?: inputFiles.firstOrNull()
+                val audFile = inputFiles.firstOrNull { it.extension.lowercase(Locale.US) in audioExts } ?: inputFiles.getOrNull(1)
+                if (vidFile == null || audFile == null || vidFile.absolutePath == audFile.absolutePath) {
+                    return ToolRunResult(false, "Select a video file and an audio file")
+                }
+                val out = uniqueOut("${vidFile.nameWithoutExtension}_music.mp4")
                 out to listOf(
-                    "-y", "-i", inputFiles[0].absolutePath, "-i", inputFiles[1].absolutePath,
+                    "-y", "-i", vidFile.absolutePath, "-i", audFile.absolutePath,
                     "-c:v", "copy", "-c:a", "aac", "-map", "0:v:0", "-map", "1:a:0", "-shortest",
                     out.absolutePath
                 )
             }
+            "vid_burn_subs" -> {
+                val vidFile = inputFiles.firstOrNull { it.extension.lowercase(Locale.US) in videoExts }
+                    ?: return ToolRunResult(false, "Select a video file")
+                val subFile = inputFiles.firstOrNull { it.extension.lowercase(Locale.US) in subExts }
+                val caption = paramText.trim().takeIf { it.isNotEmpty() }
+                if (subFile == null && caption == null) {
+                    return ToolRunResult(false, "Pick an SRT/ASS/VTT subtitle file or type caption text")
+                }
+                val out = uniqueOut("${vidFile.nameWithoutExtension}_subtitled.mp4")
+                out to buildBurnSubtitlesArgs(vidFile.absolutePath, out.absolutePath, subFile?.absolutePath, caption)
+            }
+            "vid_slideshow" -> {
+                val photos = inputFiles.filter { it.extension.lowercase(Locale.US) in imgExts }
+                if (photos.isEmpty()) return ToolRunResult(false, "Select 1 or more photos for the slideshow")
+                val sec = paramText.replace("s", "", ignoreCase = true).trim().toDoubleOrNull()?.coerceIn(0.5, 30.0) ?: 3.0
+                val out = uniqueOut("${photos.first().nameWithoutExtension}_slideshow.mp4")
+                val listFile = File.createTempFile("rf_slide_", ".txt")
+                val sb = StringBuilder()
+                photos.forEach { photo ->
+                    sb.append("file '").append(photo.absolutePath.replace("'", "'\\''")).append("'\n")
+                    sb.append(String.format(Locale.US, "duration %.2f\n", sec))
+                }
+                // FFmpeg concat demuxer requires repeating the final image so it holds full duration
+                sb.append("file '").append(photos.last().absolutePath.replace("'", "'\\''")).append("'\n")
+                listFile.writeText(sb.toString())
+                return runAndCleanup(out, buildSlideshowArgs(listFile.absolutePath, out.absolutePath), photos.first(), listFile)
+            }
             "vid_logo" -> {
-                if (inputFiles.size < 2) return ToolRunResult(false, "Select a video file and a logo image")
-                val out = uniqueOut("${stem}_logo.mp4")
+                val vidFile = inputFiles.firstOrNull { it.extension.lowercase(Locale.US) in videoExts } ?: inputFiles.firstOrNull()
+                val imgFile = inputFiles.firstOrNull { it.extension.lowercase(Locale.US) in imgExts } ?: inputFiles.getOrNull(1)
+                if (vidFile == null || imgFile == null || vidFile.absolutePath == imgFile.absolutePath) {
+                    return ToolRunResult(false, "Select a video file and a logo image")
+                }
+                val out = uniqueOut("${vidFile.nameWithoutExtension}_logo.mp4")
                 out to listOf(
-                    "-y", "-i", inputFiles[0].absolutePath, "-i", inputFiles[1].absolutePath,
+                    "-y", "-i", vidFile.absolutePath, "-i", imgFile.absolutePath,
                     "-filter_complex", "overlay=W-w-24:24",
                     "-c:a", "copy", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
                     out.absolutePath
@@ -266,6 +374,17 @@ object ToolboxFfmpegEngine {
                 val listFile = File.createTempFile("rf_concat_", ".txt")
                 listFile.writeText(inputFiles.joinToString("\n") { "file '${it.absolutePath.replace("'", "'\\''")}'" })
                 return runAndCleanup(out, listOf("-y", "-f", "concat", "-safe", "0", "-i", listFile.absolutePath, "-c", "copy", out.absolutePath), first, listFile)
+            }
+            "aud_add_music" -> {
+                if (inputFiles.size < 2) return ToolRunResult(false, "Select voice/primary audio and a background music track")
+                val rawVol = paramText.replace("%", "").trim().toFloatOrNull()
+                val bgFactor = when {
+                    rawVol == null -> 0.35f
+                    rawVol > 2f -> rawVol / 100f
+                    else -> rawVol
+                }
+                val out = uniqueOut("${stem}_mixed.m4a")
+                out to buildMixAudioArgs(inputFiles[0].absolutePath, inputFiles[1].absolutePath, out.absolutePath, bgFactor)
             }
             "aud_convert" -> {
                 val fmt = paramText.trim().lowercase(Locale.US).removePrefix(".")

@@ -42,6 +42,13 @@
         <intent>
             <action android:name="android.settings.QUICK_SHARE_SETTINGS" />
         </intent>
+        <package android:name="com.google.ar.lens" />
+        <intent>
+            <action android:name="com.google.android.gms.mlkit.vision.BARCODE_SCANNER" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
     </queries>
 
     <application

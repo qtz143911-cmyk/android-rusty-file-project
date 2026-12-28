@@ -80,12 +80,12 @@ object ToolboxCatalog {
 
         ToolboxItem("photos_to_pdf", "Photos to PDF", "Combine selected images into one multi-page PDF", ToolCategory.PDF, "Turn into something else", ToolWeight.LIGHT, ToolStatus.READY, imgExts, multiFile = true),
         ToolboxItem("pdf_to_pictures", "PDF to pictures", "Export every PDF page as a high-res PNG image", ToolCategory.PDF, "Turn into something else", ToolWeight.MEDIUM, ToolStatus.READY, pdfExts),
-        ToolboxItem("pdf_to_text", "PDF to text", "Extract searchable text layer from PDF", ToolCategory.PDF, "Turn into something else", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, pdfExts, engineNote = "Android's built-in PdfRenderer renders pages as bitmaps and cannot parse text streams. Requires PDFBox/MuPDF plugin."),
+        ToolboxItem("pdf_to_text", "PDF to text", "Extract searchable text layer from PDF streams to .txt", ToolCategory.PDF, "Turn into something else", ToolWeight.MEDIUM, ToolStatus.READY, pdfExts),
         ToolboxItem("pdf_save_pics", "Save pictures from PDF", "Render and save PDF pages as JPEG images", ToolCategory.PDF, "Turn into something else", ToolWeight.MEDIUM, ToolStatus.READY, pdfExts),
 
         ToolboxItem("pdf_add_password", "Add password", "Encrypt PDF with AES-256 vault wrapper (.rflock)", ToolCategory.PDF, "Lock and details", ToolWeight.LIGHT, ToolStatus.READY, pdfExts, needsPassword = true),
         ToolboxItem("pdf_remove_password", "Remove password", "Unlock AES-256 protected file (.rflock)", ToolCategory.PDF, "Lock and details", ToolWeight.LIGHT, ToolStatus.READY, setOf("rflock"), needsPassword = true),
-        ToolboxItem("pdf_bookmarks", "Edit bookmarks", "Modify PDF outline/bookmark tree", ToolCategory.PDF, "Lock and details", ToolWeight.LIGHT, ToolStatus.ENGINE_REQUIRED, pdfExts, engineNote = "Modifying PDF outline objects requires a PDF parser/writer library such as PDFBox."),
+        ToolboxItem("pdf_bookmarks", "Edit bookmarks", "View, add, replace, or clear PDF outline bookmarks", ToolCategory.PDF, "Lock and details", ToolWeight.LIGHT, ToolStatus.READY, pdfExts),
         ToolboxItem("pdf_details", "Title, author & details", "Inspect PDF file details, page count & dimensions", ToolCategory.PDF, "Lock and details", ToolWeight.LIGHT, ToolStatus.READY, pdfExts),
 
         // ==================== VIDEO (23) ====================
@@ -105,12 +105,12 @@ object ToolboxCatalog {
         ToolboxItem("vid_crop", "Crop video", "Crop center 80% region via FFmpeg", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
         ToolboxItem("vid_fit_frame", "Fit to frame", "Letterbox/pad video to 16:9, 9:16, or 1:1", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
         ToolboxItem("vid_add_music", "Add music", "Mux an external audio track into video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts + audioExts, multiFile = true),
-        ToolboxItem("vid_burn_subs", "Burn subtitles", "Render SRT/ASS subtitles onto video frames", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, videoExts, engineNote = "Subtitle burning UI picker is not wired yet."),
+        ToolboxItem("vid_burn_subs", "Burn subtitles", "Render SRT/ASS/VTT subtitles or custom captions onto video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts + setOf("srt", "ass", "vtt"), multiFile = true),
         ToolboxItem("vid_logo", "Logo on video", "Overlay watermark image onto video corner", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts + imgExts, multiFile = true),
         ToolboxItem("vid_join", "Join clips", "Concatenate multiple clips into one video", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts, multiFile = true),
-        ToolboxItem("vid_slideshow", "Slideshow", "Generate slideshow video from photos", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, imgExts, multiFile = true, engineNote = "Photo slideshow timing UI is not wired yet."),
+        ToolboxItem("vid_slideshow", "Slideshow", "Generate MP4 slideshow video from photos with custom timing", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, imgExts, multiFile = true),
         ToolboxItem("vid_to_gif", "Video to GIF", "Convert short video clip to palette-optimized GIF", ToolCategory.VIDEO, "", ToolWeight.HEAVY, ToolStatus.READY, videoExts),
-        ToolboxItem("photos_to_gif", "Photos to GIF", "Combine photos into an animated sequence", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.ENGINE_REQUIRED, imgExts, multiFile = true, engineNote = "Animated GIF sequencing UI is not wired yet."),
+        ToolboxItem("photos_to_gif", "Photos to GIF", "Combine photos into an animated looping GIF89a", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, imgExts, multiFile = true),
         ToolboxItem("vid_to_pics", "Video to pictures", "Extract evenly spaced PNG frames from video", ToolCategory.VIDEO, "", ToolWeight.MEDIUM, ToolStatus.READY, videoExts),
 
         // ==================== AUDIO (10) ====================
@@ -122,7 +122,7 @@ object ToolboxCatalog {
         ToolboxItem("aud_volume", "Volume", "Boost or lower audio track loudness via FFmpeg", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.READY, audioExts),
         ToolboxItem("aud_denoise", "Remove background...", "Reduce hiss/ambient noise in recordings (afftdn)", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.READY, audioExts),
         ToolboxItem("aud_speed", "Speed", "Adjust audio tempo (0.5x – 2x) via FFmpeg", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.READY, audioExts),
-        ToolboxItem("aud_add_music", "Add music", "Mix background music under a voice clip", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.ENGINE_REQUIRED, audioExts, multiFile = true, engineNote = "Multi-track audio mixing UI is not wired yet."),
+        ToolboxItem("aud_add_music", "Add music", "Mix looping background music under a voice clip via FFmpeg", ToolCategory.AUDIO, "", ToolWeight.HEAVY, ToolStatus.READY, audioExts, multiFile = true),
         ToolboxItem("aud_join", "Join clips", "Merge multiple audio tracks sequentially", ToolCategory.AUDIO, "", ToolWeight.MEDIUM, ToolStatus.READY, audioExts, multiFile = true),
 
         // ==================== PHOTOS (6) ====================
@@ -149,7 +149,7 @@ object ToolboxCatalog {
 
         // ==================== CODES (2) ====================
         ToolboxItem("code_scan", "Scan a QR code or bar...", "Open system QR/barcode scanner intent", ToolCategory.CODES, "", ToolWeight.LIGHT, ToolStatus.INTENT, needsInputFile = false),
-        ToolboxItem("code_read_photo", "Read codes in a photo", "Open photo with system scanner / Google Lens", ToolCategory.CODES, "", ToolWeight.MEDIUM, ToolStatus.INTENT, imgExts),
+        ToolboxItem("code_read_photo", "Read codes in a photo", "Send photo to Google Lens or installed QR reader", ToolCategory.CODES, "", ToolWeight.MEDIUM, ToolStatus.READY, imgExts),
 
         // ==================== DEVELOPER (3) ====================
         ToolboxItem("dev_device_info", "Device info", "Show model, Android SDK, CPU, RAM, storage & ABI", ToolCategory.DEVELOPER, "", ToolWeight.LIGHT, ToolStatus.READY, needsInputFile = false),

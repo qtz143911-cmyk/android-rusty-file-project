@@ -1,5 +1,6 @@
 package com.rustyfiles.android.ui
 
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -57,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -88,12 +90,33 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class ToolboxFilter(val label: String) {
-    ALL("All (73)"),
+private enum class ToolboxFilter(val baseLabel: String) {
+    ALL("All"),
     LIGHT("Light"),
     MEDIUM("Medium"),
     HEAVY("Heavy"),
-    READY("Ready")
+    READY("Ready");
+
+    fun displayLabel(): String = if (this == ALL) "All (${ToolboxCatalog.allTools.size})" else baseLabel
+}
+
+private data class ToolDarkPalette(
+    val bgStart: Color,
+    val bgEnd: Color,
+    val border: Color,
+    val accent: Color,
+    val badgeBg: Color
+)
+
+private fun darkPaletteFor(category: ToolCategory): ToolDarkPalette = when (category) {
+    ToolCategory.PDF -> ToolDarkPalette(Color(0xFF3E0F1B), Color(0xFF210912), Color(0xFFFB7185), Color(0xFFF43F5E), Color(0xFF5A1628))
+    ToolCategory.VIDEO -> ToolDarkPalette(Color(0xFF063242), Color(0xFF071B26), Color(0xFF22D3EE), Color(0xFF06B6D4), Color(0xFF0B465B))
+    ToolCategory.AUDIO -> ToolDarkPalette(Color(0xFF3E2206), Color(0xFF211205), Color(0xFFFBBF24), Color(0xFFF59E0B), Color(0xFF5C3209))
+    ToolCategory.PHOTOS -> ToolDarkPalette(Color(0xFF28114A), Color(0xFF150A28), Color(0xFFC084FC), Color(0xFFA855F7), Color(0xFF3D1A6E))
+    ToolCategory.TO_PDF -> ToolDarkPalette(Color(0xFF0D2354), Color(0xFF09132E), Color(0xFF60A5FA), Color(0xFF3B82F6), Color(0xFF153478))
+    ToolCategory.PRIVACY -> ToolDarkPalette(Color(0xFF20134D), Color(0xFF110B2B), Color(0xFFA78BFA), Color(0xFF8B5CF6), Color(0xFF321E73))
+    ToolCategory.CODES -> ToolDarkPalette(Color(0xFF063532), Color(0xFF061E1D), Color(0xFF2DD4BF), Color(0xFF14B8A6), Color(0xFF0B4D48))
+    ToolCategory.DEVELOPER -> ToolDarkPalette(Color(0xFF19263B), Color(0xFF0E1624), Color(0xFF94A3B8), Color(0xFF38BDF8), Color(0xFF253754))
 }
 
 @Composable
@@ -168,6 +191,9 @@ fun ToolboxScreen(
             "vid_speed", "aud_speed" -> "1.5x"
             "vid_volume", "aud_volume" -> "150%"
             "vid_fit_frame" -> "16:9"
+            "vid_slideshow" -> "3s"
+            "photos_to_gif" -> "500ms"
+            "aud_add_music" -> "35%"
             else -> ""
         }
         runResult = null
@@ -192,10 +218,16 @@ fun ToolboxScreen(
         }
     }
 
+    val activeDarkPalette = activeCategory?.let { darkPaletteFor(it) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF070B14), Color(0xFF0D1424), Color(0xFF090E1A))
+                )
+            )
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -208,8 +240,10 @@ fun ToolboxScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
+                    .background(Color(0xFF172033))
+                    .border(1.dp, (activeDarkPalette?.border ?: Color(0xFF38BDF8)).copy(alpha = 0.45f), CircleShape)
                     .clickable {
                         when {
                             activeCategory != null -> activeCategory = null
@@ -219,7 +253,7 @@ fun ToolboxScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("←", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -229,89 +263,117 @@ fun ToolboxScreen(
                         else -> "Toolbox"
                     },
                     fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFF8FAFC),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 val readyCount = remember { ToolboxCatalog.allTools.count { it.status == ToolStatus.READY } }
                 Text(
                     text = when {
-                        activeCategory != null -> "${ToolboxCatalog.countByCategory(activeCategory!!)} tools · Hold to pin"
+                        activeCategory != null -> "${ToolboxCatalog.countByCategory(activeCategory!!)} dark tools · Hold to pin"
                         startWithFile != null -> "Matching tools for .${startWithFile!!.extension.uppercase()}"
                         else -> "${ToolboxCatalog.allTools.size} tools · $readyCount ready on-device"
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF94A3B8)
                 )
             }
-            if (activeCategory != null) {
-                Text(
-                    text = "${ToolboxCatalog.countByCategory(activeCategory!!)}",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = activeCategory!!.color
-                )
+            if (activeCategory != null && activeDarkPalette != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(activeDarkPalette.badgeBg)
+                        .border(1.dp, activeDarkPalette.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "${ToolboxCatalog.countByCategory(activeCategory!!)}",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = activeDarkPalette.border
+                    )
+                }
             }
         }
 
-        // Search tools pill
+        // Modern glowing dark search pill
         if (activeCategory == null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFF10192B), Color(0xFF18223A))
+                        )
+                    )
+                    .border(
+                        1.2.dp,
+                        Brush.horizontalGradient(colors = listOf(Color(0xFF38BDF8), Color(0xFF818CF8))),
+                        RoundedCornerShape(22.dp)
+                    )
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SearchGlyph(tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 17.dp)
+                SearchGlyph(tint = Color(0xFF38BDF8), size = 17.dp)
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
-                        Text("Search tools", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Search 75 dark tools...", fontSize = 13.sp, color = Color(0xFF94A3B8))
                     }
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFF8FAFC)),
+                        cursorBrush = SolidColor(Color(0xFF38BDF8)),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 if (query.isNotEmpty()) {
                     Text(
-                        "×", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "×", fontSize = 18.sp, color = Color(0xFFE2E8F0),
                         modifier = Modifier.clickable { query = "" }
                     )
                 }
             }
         }
 
-        // Weight / readiness filter chips
+        // Colorful dark weight / readiness filter chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             ToolboxFilter.entries.forEach { f ->
                 val selected = selectedFilter == f
-                Surface(
+                val chipColor = when (f) {
+                    ToolboxFilter.ALL -> Color(0xFF38BDF8)
+                    ToolboxFilter.LIGHT -> Color(0xFF10B981)
+                    ToolboxFilter.MEDIUM -> Color(0xFFF59E0B)
+                    ToolboxFilter.HEAVY -> Color(0xFFF43F5E)
+                    ToolboxFilter.READY -> Color(0xFFA78BFA)
+                }
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .clickable { selectedFilter = f },
-                    shape = RoundedCornerShape(50),
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                        .background(if (selected) chipColor.copy(alpha = 0.24f) else Color(0xFF131C2E))
+                        .border(
+                            width = if (selected) 1.4.dp else 1.dp,
+                            color = if (selected) chipColor else Color(0xFF28354D),
+                            shape = RoundedCornerShape(50)
+                        )
+                        .clickable { selectedFilter = f }
+                        .padding(horizontal = 13.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = f.label,
+                        text = f.displayLabel(),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) chipColor else Color(0xFFCBD5E1)
                     )
                 }
             }
@@ -331,7 +393,7 @@ fun ToolboxScreen(
                 Text(
                     "No tools match this filter.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF94A3B8),
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
             } else {
@@ -340,9 +402,9 @@ fun ToolboxScreen(
                     if (sectionName.isNotBlank()) {
                         Text(
                             text = sectionName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFE2E8F0)
                         )
                     }
                     items.chunked(2).forEach { pair ->
@@ -374,16 +436,25 @@ fun ToolboxScreen(
             Text(
                 text = "Weight legend:  L = Light  ·  M = Medium  ·  H = Heavy   |   Hold a tool to pin it",
                 fontSize = 10.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFF94A3B8),
                 modifier = Modifier.padding(top = 4.dp)
             )
         } else {
-            // "+ Start with a file" lime/accent banner matching Photo 1
+            // "+ Start with a file" dark emerald/lime hero banner
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFFE0F1A6))
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFF0B3522), Color(0xFF1E4014), Color(0xFF102A3A))
+                        )
+                    )
+                    .border(
+                        1.4.dp,
+                        Brush.horizontalGradient(colors = listOf(Color(0xFF34D399), Color(0xFFDCFA63))),
+                        RoundedCornerShape(22.dp)
+                    )
                     .clickable {
                         pickForStartWithFile = true
                         showFilePicker = true
@@ -392,12 +463,21 @@ fun ToolboxScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("+", fontSize = 24.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1A2008))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Start with a file", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A2008))
-                    Text("Pick it and see only the tools that fit", fontSize = 12.sp, color = Color(0xFF333F14))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFDCFA63).copy(alpha = 0.20f))
+                        .border(1.2.dp, Color(0xFFDCFA63), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDCFA63))
                 }
-                Text("›", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A2008))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Start with a file", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF8FAFC))
+                    Text("Pick any file to see matching dark tools", fontSize = 12.sp, color = Color(0xFFBBF7D0))
+                }
+                Text("›", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDCFA63))
             }
 
             // Used most pinned row
@@ -406,54 +486,60 @@ fun ToolboxScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Used most", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Hold a tool to pin it", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Used most", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF8FAFC))
+                Text("Hold a tool to pin it", fontSize = 11.sp, color = Color(0xFF94A3B8))
             }
             val pinnedTools = remember(pinnedIds) {
                 pinnedIds.mapNotNull { id -> ToolboxCatalog.allTools.find { it.id == id } }.take(4)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 pinnedTools.forEach { tool ->
+                    val pal = darkPaletteFor(tool.category)
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Brush.verticalGradient(listOf(pal.bgStart, pal.bgEnd)))
+                            .border(1.dp, pal.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                             .clickable { openTool(tool) }
-                            .padding(horizontal = 2.dp),
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .background(tool.category.color.copy(alpha = 0.20f)),
+                                .background(pal.badgeBg)
+                                .border(1.2.dp, pal.border, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = tool.category.glyph.take(3),
-                                fontSize = if (tool.category.glyph.length > 2) 11.sp else 17.sp,
+                                fontSize = if (tool.category.glyph.length > 2) 10.sp else 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = tool.category.color
+                                color = pal.border
                             )
                         }
-                        Spacer(Modifier.height(5.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = tool.name,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF1F5F9),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            lineHeight = 13.sp
+                            lineHeight = 12.5.sp
                         )
                     }
                 }
             }
 
-            // All tools 2-column category grid matching Photo 1 exact counts
-            Text("All tools", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            // All tools 2-column colorful DARK jewel-tone category cards
+            Text("All tools", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF8FAFC))
             ToolCategory.entries.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -461,14 +547,19 @@ fun ToolboxScreen(
                 ) {
                     pair.forEach { cat ->
                         val count = ToolboxCatalog.countByCategory(cat)
+                        val pal = darkPaletteFor(cat)
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(pal.bgStart, pal.bgEnd)
+                                    )
+                                )
+                                .border(1.2.dp, pal.border.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
                                 .clickable { activeCategory = cat }
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                                .padding(horizontal = 13.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -476,38 +567,47 @@ fun ToolboxScreen(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(cat.color.copy(alpha = 0.18f)),
+                                    .background(pal.badgeBg)
+                                    .border(1.2.dp, pal.border, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = cat.glyph,
                                     fontSize = if (cat.glyph.length > 2) 9.5.sp else 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = cat.color
+                                    color = pal.border
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cat.label,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFFF8FAFC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "$count tools",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = pal.border.copy(alpha = 0.90f)
                                 )
                             }
                             Text(
-                                text = cat.label,
-                                fontSize = 14.5.sp,
+                                text = "›",
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "$count",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = pal.border
                             )
                         }
                     }
                 }
             }
             Text(
-                text = "Pick a tool, then choose files. You can also tap \"Start with a file\" or hold any tool to pin it.",
+                text = "Pick a tool, then choose files. All 75 tools are active · Hold any tool to pin it.",
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFF94A3B8),
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
@@ -950,6 +1050,86 @@ fun ToolboxScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        if (tool.id == "pdf_bookmarks") {
+                            Text(
+                                text = "Leave blank to view existing bookmarks. Enter one per line as Title:Page (or 'clear' to remove all).",
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = paramInput,
+                                onValueChange = { paramInput = it },
+                                label = { Text("Bookmarks (e.g. Intro:1)") },
+                                placeholder = { Text("Intro:1\nChapter 1:2\nSummary:5") },
+                                minLines = 3,
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (tool.id == "vid_burn_subs") {
+                            Text(
+                                text = "Pick a video + .srt/.ass/.vtt subtitle file above, OR type caption text below to burn onto the video.",
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = paramInput,
+                                onValueChange = { paramInput = it },
+                                label = { Text("Optional caption text") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (tool.id in setOf("vid_slideshow", "photos_to_gif", "aud_add_music")) {
+                            val chips = when (tool.id) {
+                                "vid_slideshow" -> listOf("1s", "2s", "3s", "5s", "8s")
+                                "photos_to_gif" -> listOf("200ms", "400ms", "500ms", "800ms", "1s")
+                                else -> listOf("20%", "35%", "50%", "75%", "100%")
+                            }
+                            val label = when (tool.id) {
+                                "vid_slideshow" -> "Duration per photo (seconds)"
+                                "photos_to_gif" -> "Frame delay (ms or s)"
+                                else -> "Background music volume (pick voice first, music second)"
+                            }
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                chips.forEach { opt ->
+                                    val active = paramInput.equals(opt, ignoreCase = true)
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { paramInput = opt },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (active) tool.category.color else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = opt,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = paramInput,
+                                onValueChange = { paramInput = it },
+                                label = { Text("Custom value") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         if (tool.id in setOf("pdf_rotate", "vid_rotate", "pdf_crop", "pdf_extract_pages", "pdf_delete_pages", "vid_trim", "aud_trim")) {
                             val hint = when (tool.id) {
                                 "pdf_rotate", "vid_rotate" -> "Degrees (90, 180, 270)"
@@ -1047,13 +1227,35 @@ fun ToolboxScreen(
                                 val f = pickedFiles.firstOrNull() ?: return@Button
                                 try {
                                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "image/*")
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/*"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        clipData = ClipData.newRawUri("photo", uri)
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(intent, "Read code with"))
+                                    val lensIntent = Intent(sendIntent).setPackage("com.google.ar.lens")
+                                    val pm = context.packageManager
+                                    when {
+                                        lensIntent.resolveActivity(pm) != null -> {
+                                            context.startActivity(lensIntent)
+                                            runResult = ToolRunResult(true, "Opened ${f.name} in Google Lens.")
+                                        }
+                                        sendIntent.resolveActivity(pm) != null -> {
+                                            context.startActivity(Intent.createChooser(sendIntent, "Read QR / code with"))
+                                            runResult = ToolRunResult(true, "Sent ${f.name} to selected QR/code reader.")
+                                        }
+                                        else -> {
+                                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(uri, "image/*")
+                                                clipData = ClipData.newRawUri("photo", uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(viewIntent, "Open photo to scan code"))
+                                            runResult = ToolRunResult(true, "Opened ${f.name} in image viewer.")
+                                        }
+                                    }
                                 } catch (e: Exception) {
-                                    runResult = ToolRunResult(false, e.message ?: "Unable to open image")
+                                    runResult = ToolRunResult(false, e.message ?: "Unable to open image for scanning")
                                 }
                                 return@Button
                             }
@@ -1116,13 +1318,27 @@ private fun ToolPillCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val pal = darkPaletteFor(tool.category)
+    val statusColor = when (tool.status) {
+        ToolStatus.READY -> Color(0xFF34D399)
+        ToolStatus.INTENT -> Color(0xFF38BDF8)
+        ToolStatus.ENGINE_REQUIRED -> Color(0xFFFBBF24)
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(pal.bgStart, pal.bgEnd)
+                )
+            )
+            .border(
+                width = if (isPinned) 1.6.dp else 1.1.dp,
+                color = if (isPinned) Color(0xFFDCFA63) else pal.border.copy(alpha = 0.52f),
+                shape = RoundedCornerShape(16.dp)
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1130,7 +1346,8 @@ private fun ToolPillCard(
             modifier = Modifier
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(tool.category.color.copy(alpha = 0.18f)),
+                .background(pal.badgeBg)
+                .border(1.2.dp, tool.weight.color.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -1145,6 +1362,7 @@ private fun ToolPillCard(
                 text = if (isPinned) "★ ${tool.name}" else tool.name,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
                 maxLines = 2,
                 lineHeight = 14.sp,
                 overflow = TextOverflow.Ellipsis
@@ -1152,7 +1370,8 @@ private fun ToolPillCard(
             Text(
                 text = "${tool.weight.label} · ${tool.status.label}",
                 fontSize = 9.5.sp,
-                color = if (tool.status == ToolStatus.READY) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                color = statusColor,
                 maxLines = 1
             )
         }
