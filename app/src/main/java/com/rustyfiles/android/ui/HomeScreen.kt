@@ -293,7 +293,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(156.dp))
     }
 }
 

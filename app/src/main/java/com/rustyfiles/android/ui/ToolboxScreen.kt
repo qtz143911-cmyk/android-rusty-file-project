@@ -611,7 +611,7 @@ fun ToolboxScreen(
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(156.dp))
     }
 
     // In-app file picker dialog

@@ -580,196 +580,10 @@ private fun RustyFilesScreen(
                     )
                 }
             }
-        },
-        bottomBar = {
-            if (!showSettings && activeCategory == null && granted) {
-                Column {
-                    // Floating Action Menu Window (auto-opens on selection or clipboard ready for Cut/Copy/Move/Paste/Perm Delete)
-                    val isBrowseSelecting = activeTab == AppTab.BROWSE && browseSelectMode
-                    val allCurrentPaths = remember(rows, currentPath) {
-                        rows.map { File(currentPath, it.name).absolutePath }.toSet()
-                    }
-                    val allCurrentSelected = allCurrentPaths.isNotEmpty() && allCurrentPaths.all { it in browseSelectedPaths }
-                    val hasAnyClipboard = clipboard != null || batchClipboardFiles.isNotEmpty()
-                    val clipSummaryText = when {
-                        batchClipboardFiles.isNotEmpty() -> "${batchClipboardFiles.size} item(s) • ${batchClipboardMode.name.lowercase()}"
-                        clipboard != null -> "${clipboard!!.name} • ${clipboard!!.mode.name.lowercase()}"
-                        else -> null
-                    }
-                    val selFilesList = browseSelectedPaths.map { File(it) }.filter { it.exists() }
-                    val destFolderLabel = File(currentPath).name.ifEmpty { activeVolume?.label ?: "Storage" }
-
-                    FloatingFileActionWindow(
-                        visible = isBrowseSelecting || hasAnyClipboard,
-                        selectedCount = browseSelectedPaths.size,
-                        allCurrentSelected = allCurrentSelected,
-                        isMultiSelect = browseMultiSelect,
-                        clipboardSummary = clipSummaryText,
-                        currentDestName = destFolderLabel,
-                        pasteEnabled = !transferActive,
-                        onToggleMultiSelect = { multi ->
-                            browseMultiSelect = multi
-                            if (!multi && browseSelectedPaths.size > 1) {
-                                browseSelectedPaths = setOf(browseSelectedPaths.first())
-                            }
-                        },
-                        onToggleSelectAll = {
-                            browseSelectedPaths = if (allCurrentSelected) {
-                                browseSelectedPaths - allCurrentPaths
-                            } else {
-                                browseSelectedPaths + allCurrentPaths
-                            }
-                            browseMultiSelect = true
-                            browseSelectMode = true
-                        },
-                        onCut = {
-                            if (selFilesList.isNotEmpty()) {
-                                batchClipboardFiles = selFilesList
-                                batchClipboardMode = TransferMode.CUT
-                                val first = selFilesList.first()
-                                clipboard = TransferClipboard(
-                                    first.absolutePath,
-                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
-                                    first.isDirectory,
-                                    TransferMode.CUT
-                                )
-                                browseSelectedPaths = emptySet()
-                                browseSelectMode = false
-                                browseMultiSelect = false
-                                Toast.makeText(context, "Cut ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onCopy = {
-                            if (selFilesList.isNotEmpty()) {
-                                batchClipboardFiles = selFilesList
-                                batchClipboardMode = TransferMode.COPY
-                                val first = selFilesList.first()
-                                clipboard = TransferClipboard(
-                                    first.absolutePath,
-                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
-                                    first.isDirectory,
-                                    TransferMode.COPY
-                                )
-                                browseSelectedPaths = emptySet()
-                                browseSelectMode = false
-                                browseMultiSelect = false
-                                Toast.makeText(context, "Copy ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onMove = {
-                            if (selFilesList.isNotEmpty()) {
-                                batchClipboardFiles = selFilesList
-                                batchClipboardMode = TransferMode.CUT
-                                val first = selFilesList.first()
-                                clipboard = TransferClipboard(
-                                    first.absolutePath,
-                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
-                                    first.isDirectory,
-                                    TransferMode.CUT
-                                )
-                                browseSelectedPaths = emptySet()
-                                browseSelectMode = false
-                                browseMultiSelect = false
-                                Toast.makeText(context, "Move ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onPaste = {
-                            val batch = batchClipboardFiles
-                            val single = clipboard
-                            if (batch.size > 1) {
-                                val mode = batchClipboardMode
-                                batchClipboardFiles = emptyList()
-                                clipboard = null
-                                scope.launch {
-                                    var ok = 0
-                                    withContext(Dispatchers.IO) {
-                                        batch.forEach { src ->
-                                            if (src.exists()) {
-                                                runCatching {
-                                                    FileTransferManager.executeTransfer(
-                                                        TransferClipboard(src.absolutePath, src.name, src.isDirectory, mode),
-                                                        currentPath
-                                                    )
-                                                    ok++
-                                                }
-                                            }
-                                        }
-                                    }
-                                    refreshTick++
-                                    Toast.makeText(context, "Pasted $ok/${batch.size} item(s)", Toast.LENGTH_SHORT).show()
-                                }
-                            } else if (single != null) {
-                                batchClipboardFiles = emptyList()
-                                startTransfer(single, currentPath, destFolderLabel)
-                            }
-                        },
-                        onPermanentDelete = {
-                            if (selFilesList.isNotEmpty()) {
-                                confirmBatchDelete = true
-                            }
-                        },
-                        onShare = {
-                            if (selFilesList.isNotEmpty()) {
-                                shareTargets = selFilesList
-                            }
-                        },
-                        onClearClipboard = {
-                            clipboard = null
-                            batchClipboardFiles = emptyList()
-                        },
-                        onDoneSelection = {
-                            browseSelectedPaths = emptySet()
-                            browseSelectMode = false
-                                browseMultiSelect = false
-                        }
-                    )
-
-                    // Floating Nearby Share dock button above the bottom nav bar (Analyze has its own tab in the bottom dock)
-                    if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            NearbyShareBottomDockButton(
-                                onClick = {
-                                    nearbySendTarget = null
-                                    showNearbyDialog = true
-                                }
-                            )
-                        }
-                    }
-                    // Search bar moved into bottom navigation panel (removed from top of Browse view)
-                    if (activeTab == AppTab.BROWSE && !browseSelectMode && browseSelectedPaths.isEmpty()) {
-                        SearchBarBox(
-                            query = query,
-                            deepSearch = deepSearch,
-                            onQueryChange = { query = it },
-                            onClear = {
-                                query = ""
-                                deepSearch = false
-                            },
-                            onToggleDeep = { deepSearch = !deepSearch }
-                        )
-                    }
-                    AppBottomNavBar(
-                        activeTab = activeTab,
-                        onSelectTab = { nextTab ->
-                            activeCategory = null
-                            if (nextTab == AppTab.ANALYZE) {
-                                analyzerOpenVault = false
-                                openStorageAnalyzer()
-                            } else {
-                                activeTab = nextTab
-                            }
-                        }
-                    )
-                }
-            }
         }
     ) { innerPadding ->
+        val topOnlyPadding = innerPadding.calculateTopPadding()
+        Box(modifier = Modifier.fillMaxSize()) {
         if (!granted) {
             PermissionGate(
                 modifier = Modifier
@@ -954,7 +768,7 @@ private fun RustyFilesScreen(
                         activeTab = AppTab.TOOLS
                     }
                 },
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier.padding(top = topOnlyPadding)
             )
         } else if (activeTab == AppTab.CLEAN) {
             CleanDashboardScreen(
@@ -987,7 +801,7 @@ private fun RustyFilesScreen(
                     }
                 },
                 onSearchClick = { activeTab = AppTab.BROWSE },
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier.padding(top = topOnlyPadding)
             )
         } else if (activeTab == AppTab.VAULT) {
             VaultDashboardScreen(
@@ -997,20 +811,20 @@ private fun RustyFilesScreen(
                     deepSearch = false
                     activeTab = AppTab.BROWSE
                 },
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier.padding(top = topOnlyPadding)
             )
         } else if (activeTab == AppTab.TOOLS) {
             ToolboxScreen(
                 rootPath = activeRootPath,
                 onBack = { activeTab = AppTab.HOME },
                 onRefreshStorage = { refreshTick++ },
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier.padding(top = topOnlyPadding)
             )
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(top = topOnlyPadding)
             ) {
                 // Multi-folder Tab Bar modeled after RustyFiles desktop tabs
                 FolderTabBar(
@@ -1199,7 +1013,7 @@ private fun RustyFilesScreen(
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols),
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 210.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1240,7 +1054,7 @@ private fun RustyFilesScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 210.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
@@ -1277,6 +1091,199 @@ private fun RustyFilesScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+            // Transparent floating overlay: screen content fills edge-to-edge behind Nearby & bottom dock
+            if (!showSettings && activeCategory == null && granted) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                ) {
+                    // Floating Action Menu Window (auto-opens on selection or clipboard ready for Cut/Copy/Move/Paste/Perm Delete)
+                    val isBrowseSelecting = activeTab == AppTab.BROWSE && browseSelectMode
+                    val allCurrentPaths = remember(rows, currentPath) {
+                        rows.map { File(currentPath, it.name).absolutePath }.toSet()
+                    }
+                    val allCurrentSelected = allCurrentPaths.isNotEmpty() && allCurrentPaths.all { it in browseSelectedPaths }
+                    val hasAnyClipboard = clipboard != null || batchClipboardFiles.isNotEmpty()
+                    val clipSummaryText = when {
+                        batchClipboardFiles.isNotEmpty() -> "${batchClipboardFiles.size} item(s) • ${batchClipboardMode.name.lowercase()}"
+                        clipboard != null -> "${clipboard!!.name} • ${clipboard!!.mode.name.lowercase()}"
+                        else -> null
+                    }
+                    val selFilesList = browseSelectedPaths.map { File(it) }.filter { it.exists() }
+                    val destFolderLabel = File(currentPath).name.ifEmpty { activeVolume?.label ?: "Storage" }
+
+                    FloatingFileActionWindow(
+                        visible = isBrowseSelecting || hasAnyClipboard,
+                        selectedCount = browseSelectedPaths.size,
+                        allCurrentSelected = allCurrentSelected,
+                        isMultiSelect = browseMultiSelect,
+                        clipboardSummary = clipSummaryText,
+                        currentDestName = destFolderLabel,
+                        pasteEnabled = !transferActive,
+                        onToggleMultiSelect = { multi ->
+                            browseMultiSelect = multi
+                            if (!multi && browseSelectedPaths.size > 1) {
+                                browseSelectedPaths = setOf(browseSelectedPaths.first())
+                            }
+                        },
+                        onToggleSelectAll = {
+                            browseSelectedPaths = if (allCurrentSelected) {
+                                browseSelectedPaths - allCurrentPaths
+                            } else {
+                                browseSelectedPaths + allCurrentPaths
+                            }
+                            browseMultiSelect = true
+                            browseSelectMode = true
+                        },
+                        onCut = {
+                            if (selFilesList.isNotEmpty()) {
+                                batchClipboardFiles = selFilesList
+                                batchClipboardMode = TransferMode.CUT
+                                val first = selFilesList.first()
+                                clipboard = TransferClipboard(
+                                    first.absolutePath,
+                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
+                                    first.isDirectory,
+                                    TransferMode.CUT
+                                )
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                browseMultiSelect = false
+                                Toast.makeText(context, "Cut ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCopy = {
+                            if (selFilesList.isNotEmpty()) {
+                                batchClipboardFiles = selFilesList
+                                batchClipboardMode = TransferMode.COPY
+                                val first = selFilesList.first()
+                                clipboard = TransferClipboard(
+                                    first.absolutePath,
+                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
+                                    first.isDirectory,
+                                    TransferMode.COPY
+                                )
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                browseMultiSelect = false
+                                Toast.makeText(context, "Copy ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onMove = {
+                            if (selFilesList.isNotEmpty()) {
+                                batchClipboardFiles = selFilesList
+                                batchClipboardMode = TransferMode.CUT
+                                val first = selFilesList.first()
+                                clipboard = TransferClipboard(
+                                    first.absolutePath,
+                                    if (selFilesList.size == 1) first.name else "${selFilesList.size} item(s)",
+                                    first.isDirectory,
+                                    TransferMode.CUT
+                                )
+                                browseSelectedPaths = emptySet()
+                                browseSelectMode = false
+                                browseMultiSelect = false
+                                Toast.makeText(context, "Move ready — open destination & tap Paste", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onPaste = {
+                            val batch = batchClipboardFiles
+                            val single = clipboard
+                            if (batch.size > 1) {
+                                val mode = batchClipboardMode
+                                batchClipboardFiles = emptyList()
+                                clipboard = null
+                                scope.launch {
+                                    var ok = 0
+                                    withContext(Dispatchers.IO) {
+                                        batch.forEach { src ->
+                                            if (src.exists()) {
+                                                runCatching {
+                                                    FileTransferManager.executeTransfer(
+                                                        TransferClipboard(src.absolutePath, src.name, src.isDirectory, mode),
+                                                        currentPath
+                                                    )
+                                                    ok++
+                                                }
+                                            }
+                                        }
+                                    }
+                                    refreshTick++
+                                    Toast.makeText(context, "Pasted $ok/${batch.size} item(s)", Toast.LENGTH_SHORT).show()
+                                }
+                            } else if (single != null) {
+                                batchClipboardFiles = emptyList()
+                                startTransfer(single, currentPath, destFolderLabel)
+                            }
+                        },
+                        onPermanentDelete = {
+                            if (selFilesList.isNotEmpty()) {
+                                confirmBatchDelete = true
+                            }
+                        },
+                        onShare = {
+                            if (selFilesList.isNotEmpty()) {
+                                shareTargets = selFilesList
+                            }
+                        },
+                        onClearClipboard = {
+                            clipboard = null
+                            batchClipboardFiles = emptyList()
+                        },
+                        onDoneSelection = {
+                            browseSelectedPaths = emptySet()
+                            browseSelectMode = false
+                                browseMultiSelect = false
+                        }
+                    )
+
+                    // Floating Nearby Share dock button above the bottom nav bar (Analyze has its own tab in the bottom dock)
+                    if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NearbyShareBottomDockButton(
+                                onClick = {
+                                    nearbySendTarget = null
+                                    showNearbyDialog = true
+                                }
+                            )
+                        }
+                    }
+                    // Search bar moved into bottom navigation panel (removed from top of Browse view)
+                    if (activeTab == AppTab.BROWSE && !browseSelectMode && browseSelectedPaths.isEmpty()) {
+                        SearchBarBox(
+                            query = query,
+                            deepSearch = deepSearch,
+                            onQueryChange = { query = it },
+                            onClear = {
+                                query = ""
+                                deepSearch = false
+                            },
+                            onToggleDeep = { deepSearch = !deepSearch }
+                        )
+                    }
+                    AppBottomNavBar(
+                        activeTab = activeTab,
+                        onSelectTab = { nextTab ->
+                            activeCategory = null
+                            if (nextTab == AppTab.ANALYZE) {
+                                analyzerOpenVault = false
+                                openStorageAnalyzer()
+                            } else {
+                                activeTab = nextTab
+                            }
+                        }
+                    )
                 }
             }
         }
