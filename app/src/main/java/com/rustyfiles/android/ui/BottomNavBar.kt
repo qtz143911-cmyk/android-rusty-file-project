@@ -145,37 +145,18 @@ fun AppBottomNavBar(
                         label = "nav_tint_${tab.name}"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.12f else 1f,
-                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                        targetValue = if (selected) 1.06f else 1f,
+                        animationSpec = tween(150),
                         label = "nav_scale_${tab.name}"
-                    )
-                    val lensAlpha by animateFloatAsState(
-                        targetValue = if (selected) 1f else 0f,
-                        animationSpec = tween(260),
-                        label = "nav_lens_${tab.name}"
                     )
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .padding(horizontal = 2.dp, vertical = 5.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
-                                if (selected) {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.24f * lensAlpha),
-                                            tab.accentColor.copy(alpha = 0.16f * lensAlpha),
-                                            Color.White.copy(alpha = 0.08f * lensAlpha)
-                                        )
-                                    )
-                                } else {
-                                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                                }
-                            )
-                            .border(
-                                width = if (selected) 1.dp else 0.dp,
-                                color = if (selected) Color.White.copy(alpha = 0.42f * lensAlpha) else Color.Transparent,
-                                shape = RoundedCornerShape(18.dp)
+                                if (selected) tab.accentColor.copy(alpha = 0.14f)
+                                else Color.Transparent
                             )
                             .clickable(
                                 indication = null,

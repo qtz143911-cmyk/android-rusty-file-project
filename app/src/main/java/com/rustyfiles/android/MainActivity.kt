@@ -2,6 +2,7 @@ package com.rustyfiles.android
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -99,6 +101,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -159,12 +162,6 @@ import com.rustyfiles.android.storage.MediaCategory
 import com.rustyfiles.android.storage.CategoryScanSummary
 import com.rustyfiles.android.storage.CategoryScanner
 import com.rustyfiles.android.ui.folderColorById
-import com.rustyfiles.android.ui.LiquidGlassDockOverlay
-import com.rustyfiles.android.ui.QuickAccessDestination
-import com.rustyfiles.android.ui.QuickAccessFileEntry
-import com.rustyfiles.android.ui.QuickAccessFilesScreen
-import com.rustyfiles.android.ui.QuickAccessSideDrawer
-import com.rustyfiles.android.ui.QuickAccessTopBar
 import com.rustyfiles.android.utils.FileHashes
 import com.rustyfiles.android.utils.FileOpener
 import com.rustyfiles.android.utils.HashCalculator
@@ -388,69 +385,11 @@ private fun RustyFilesScreen(
         mutableIntStateOf(prefs.getInt("grid_columns", 4).coerceIn(3, 6))
     }
     var activeTab by remember { mutableStateOf(AppTab.HOME) }
-    var liquidGlassTrigger by remember { mutableIntStateOf(0) }
-    var liquidGlassAccent by remember { mutableStateOf(AppTab.HOME.accentColor) }
     var searchSuggestions by remember { mutableStateOf<List<SearchSuggestion>>(emptyList()) }
     var showSearchDropdown by remember { mutableStateOf(false) }
     var showAddFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var addFolderError by remember { mutableStateOf<String?>(null) }
-    var showQuickAccessDrawer by remember { mutableStateOf(false) }
-    var quickAccessView by remember { mutableStateOf<QuickAccessDestination?>(null) }
-    var recentFiles by remember { mutableStateOf<List<QuickAccessFileEntry>>(emptyList()) }
-    var recentLoading by remember { mutableStateOf(false) }
-    val loadRecentFiles: () -> Unit = {
-        recentLoading = true
-        scope.launch {
-            val found = withContext(Dispatchers.IO) {
-                val rootDir = File(activeRootPath)
-                val folders = listOf("Download", "DCIM", "Pictures", "Documents", "Movies", "Music")
-                    .map { File(rootDir, it) }
-                    .filter { it.exists() && it.isDirectory }
-                val collected = mutableListOf<QuickAccessFileEntry>()
-                val seen = HashSet<String>()
-                fun collect(dir: File, depth: Int) {
-                    if (depth > 3 || collected.size >= 400) return
-                    val list = dir.listFiles() ?: return
-                    for (f in list) {
-                        if (f.name.startsWith(".")) continue
-                        if (f.isDirectory) {
-                            if (f.name != "Android" && f.name != ".thumbnails") {
-                                collect(f, depth + 1)
-                            }
-                        } else if (seen.add(f.absolutePath)) {
-                            collected.add(
-                                QuickAccessFileEntry(
-                                    name = f.name,
-                                    path = f.absolutePath,
-                                    isDir = false,
-                                    sizeBytes = f.length(),
-                                    modifiedMs = f.lastModified()
-                                )
-                            )
-                        }
-                    }
-                }
-                rootDir.listFiles()?.forEach { f ->
-                    if (!f.name.startsWith(".") && f.isFile && seen.add(f.absolutePath)) {
-                        collected.add(
-                            QuickAccessFileEntry(
-                                name = f.name,
-                                path = f.absolutePath,
-                                isDir = false,
-                                sizeBytes = f.length(),
-                                modifiedMs = f.lastModified()
-                            )
-                        )
-                    }
-                }
-                folders.forEach { collect(it, 0) }
-                collected.sortedByDescending { it.modifiedMs }.take(60)
-            }
-            recentFiles = found
-            recentLoading = false
-        }
-    }
     LaunchedEffect(query, currentPath, activeRootPath, showHidden, deepSearch, rows) {
         val q = query.trim()
         if (q.isEmpty()) {
@@ -613,8 +552,6 @@ private fun RustyFilesScreen(
     // 2. Double back gesture (within 2s at Home) -> Exit app
     BackHandler(enabled = true) {
         when {
-            showQuickAccessDrawer -> showQuickAccessDrawer = false
-            quickAccessView != null -> quickAccessView = null
             showSettings -> showSettings = false
             activeCategory != null -> activeCategory = null
             activeTab == AppTab.BROWSE && browseSelectMode -> {
@@ -642,50 +579,42 @@ private fun RustyFilesScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!showSettings && activeCategory == null && granted) {
-                Column {
-                    QuickAccessTopBar(
-                        title = "AS File Explorer",
-                        onOpenDrawer = { showQuickAccessDrawer = true }
-                    )
-                    if (quickAccessView == null && activeTab == AppTab.BROWSE) {
-                        AppHeader(
-                            backendName = bridge.backendName,
-                            granted = granted,
-                            canGoUp = canGoUp,
-                            gridView = gridView,
-                            isDarkTheme = isDarkTheme,
-                            onUp = navigateBack,
-                            onHome = {
-                                currentPath = activeRootPath
-                                query = ""
-                                deepSearch = false
-                                refreshTick++
-                            },
-                            onToggleView = { gridView = !gridView },
-                            onRefresh = {
-                                refreshTick++
-                                Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
-                            },
-                            onToggleTheme = onToggleTheme,
-                            onOpenCleaner = { activeTab = AppTab.CLEAN },
-                            onOpenAnalyzer = {
-                                val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
-                                val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
-                                analyzerVolume = initialVol
-                                showAnalyzer = true
-                                if (initialVol != null) {
-                                    loadAnalyzerPath(initialVol.rootPath)
-                                } else {
-                                    analyzerDirResult = null
-                                    analyzerLoading = false
-                                }
-                            },
-                            onOpenSettings = { showSettings = true },
-                            onExit = onExitApp
-                        )
-                    }
-                }
+            if (!showSettings && activeCategory == null && granted && activeTab == AppTab.BROWSE) {
+                AppHeader(
+                    backendName = bridge.backendName,
+                    granted = granted,
+                    canGoUp = canGoUp,
+                    gridView = gridView,
+                    isDarkTheme = isDarkTheme,
+                    onUp = navigateBack,
+                    onHome = {
+                        currentPath = activeRootPath
+                        query = ""
+                        deepSearch = false
+                        refreshTick++
+                    },
+                    onToggleView = { gridView = !gridView },
+                    onRefresh = {
+                        refreshTick++
+                        Toast.makeText(context, "Refreshed", Toast.LENGTH_SHORT).show()
+                    },
+                    onToggleTheme = onToggleTheme,
+                    onOpenCleaner = { activeTab = AppTab.CLEAN },
+                    onOpenAnalyzer = {
+                        val avail = volumes.ifEmpty { StorageVolumes.listVolumes(context) }
+                        val initialVol = avail.find { it.rootPath == activeRootPath } ?: avail.firstOrNull()
+                        analyzerVolume = initialVol
+                        showAnalyzer = true
+                        if (initialVol != null) {
+                            loadAnalyzerPath(initialVol.rootPath)
+                        } else {
+                            analyzerDirResult = null
+                            analyzerLoading = false
+                        }
+                    },
+                    onOpenSettings = { showSettings = true },
+                    onExit = onExitApp
+                )
             }
         }
     ) { innerPadding ->
@@ -829,59 +758,6 @@ private fun RustyFilesScreen(
                 },
                 modifier = Modifier.padding(innerPadding)
             )
-        } else if (quickAccessView != null) {
-            val viewDest = quickAccessView!!
-            val displayEntries = remember(viewDest, recentFiles, pinnedPaths) {
-                if (viewDest == QuickAccessDestination.STARRED_FILES) {
-                    pinnedPaths.mapNotNull { path ->
-                        val f = File(path)
-                        if (f.exists()) {
-                            QuickAccessFileEntry(
-                                name = f.name.ifBlank { path },
-                                path = f.absolutePath,
-                                isDir = f.isDirectory,
-                                sizeBytes = if (f.isDirectory) 0L else f.length(),
-                                modifiedMs = f.lastModified()
-                            )
-                        } else null
-                    }
-                } else {
-                    recentFiles
-                }
-            }
-            QuickAccessFilesScreen(
-                destination = viewDest,
-                items = displayEntries,
-                loading = viewDest == QuickAccessDestination.RECENT_FILES && recentLoading,
-                onBack = { quickAccessView = null },
-                onOpenItem = { entry ->
-                    if (entry.isDir) {
-                        quickAccessView = null
-                        currentPath = entry.path
-                        query = ""
-                        deepSearch = false
-                        activeTab = AppTab.BROWSE
-                    } else {
-                        val f = File(entry.path)
-                        if (f.parentFile != null) {
-                            currentPath = f.parentFile!!.absolutePath
-                        }
-                        selectedItem = FileRow(
-                            name = f.name,
-                            ext = f.extension.lowercase(Locale.US),
-                            isDir = false,
-                            size = f.length(),
-                            modifiedMs = f.lastModified(),
-                            isHidden = f.name.startsWith(".")
-                        )
-                    }
-                },
-                onToggleStar = { targetPath ->
-                    TagsAndPinsStore.togglePin(context, targetPath)
-                    pinnedPaths = TagsAndPinsStore.loadPins(context)
-                },
-                modifier = Modifier.padding(top = topOnlyPadding)
-            )
         } else if (activeTab == AppTab.HOME) {
             HomeDashboardScreen(
                 primaryVolume = activeVolume,
@@ -986,116 +862,7 @@ private fun RustyFilesScreen(
                     .fillMaxSize()
                     .padding(top = topOnlyPadding)
             ) {
-                // Multi-folder Tab Bar modeled after RustyFiles desktop tabs
-                FolderTabBar(
-                    tabs = tabs,
-                    activeTabId = activeTabId,
-                    onSelectTab = { tab ->
-                        activeTabId = tab.id
-                        currentPath = tab.path
-                        query = ""
-                        deepSearch = false
-                    },
-                    onCloseTab = { tab ->
-                        if (tabs.size > 1) {
-                            val remaining = tabs.filterNot { it.id == tab.id }
-                            tabs = remaining
-                            if (activeTabId == tab.id) {
-                                activeTabId = remaining.last().id
-                                currentPath = remaining.last().path
-                            }
-                        }
-                    },
-                    onAddTab = {
-                        val newId = "tab_${UUID.randomUUID().toString().take(6)}"
-                        tabs = tabs + BrowserTab(id = newId, path = activeRootPath)
-                        activeTabId = newId
-                        currentPath = activeRootPath
-                        query = ""
-                        deepSearch = false
-                    },
-                    onOpenNearby = {
-                        nearbySendTarget = null
-                        showNearbyDialog = true
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                )
-
-                // Top Add Folder module in Browse
-                val currentFolderDisplay = remember(currentPath, activeRootPath, activeVolume) {
-                    val base = File(currentPath).name
-                    if (currentPath == activeRootPath || base.isBlank() || base == "0") {
-                        activeVolume?.label?.takeIf { it.isNotBlank() && it != "0" } ?: "Internal Storage"
-                    } else base
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 3.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF0F172A), Color(0xFF1E1B4B))
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            Brush.horizontalGradient(colors = listOf(Color(0xFF34D399), Color(0xFF38BDF8))),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable {
-                            newFolderName = ""
-                            addFolderError = null
-                            showAddFolderDialog = true
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF10B981).copy(alpha = 0.24f))
-                            .border(1.dp, Color(0xFF34D399), RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("+", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF34D399))
-                    }
-                    Text(
-                        text = "Add Folder",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "in $currentFolderDisplay",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFFCBD5E1),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text("›", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
-                }
-
-                // Storage Volume Switcher (stays visible above Search Bar so Internal Storage is always anchored)
-                if (volumes.isNotEmpty()) {
-                    StorageVolumeSwitcher(
-                        volumes = volumes,
-                        activeRootPath = activeRootPath,
-                        onSelectVolume = { vol ->
-                            activeVolumePath = vol.rootPath
-                            currentPath = vol.rootPath
-                            query = ""
-                            deepSearch = false
-                            showSearchDropdown = false
-                        }
-                    )
-                }
-
-                // Upgraded Search Bar positioned directly below Internal Storage with smart dropdown suggestions
+                // Search Bar directly below the top theme/refresh panel with smart dropdown suggestions
                 if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
                     SearchBarBox(
                         query = query,
@@ -1141,6 +908,56 @@ private fun RustyFilesScreen(
                             onDismiss = { showSearchDropdown = false }
                         )
                     }
+                }
+
+                // Multi-folder Tab Bar modeled after RustyFiles desktop tabs
+                FolderTabBar(
+                    tabs = tabs,
+                    activeTabId = activeTabId,
+                    onSelectTab = { tab ->
+                        activeTabId = tab.id
+                        currentPath = tab.path
+                        query = ""
+                        deepSearch = false
+                    },
+                    onCloseTab = { tab ->
+                        if (tabs.size > 1) {
+                            val remaining = tabs.filterNot { it.id == tab.id }
+                            tabs = remaining
+                            if (activeTabId == tab.id) {
+                                activeTabId = remaining.last().id
+                                currentPath = remaining.last().path
+                            }
+                        }
+                    },
+                    onAddTab = {
+                        val newId = "tab_${UUID.randomUUID().toString().take(6)}"
+                        tabs = tabs + BrowserTab(id = newId, path = activeRootPath)
+                        activeTabId = newId
+                        currentPath = activeRootPath
+                        query = ""
+                        deepSearch = false
+                    },
+                    onOpenNearby = {
+                        nearbySendTarget = null
+                        showNearbyDialog = true
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                )
+
+                // Storage Volume Switcher (stays visible above Search Bar so Internal Storage is always anchored)
+                if (volumes.isNotEmpty()) {
+                    StorageVolumeSwitcher(
+                        volumes = volumes,
+                        activeRootPath = activeRootPath,
+                        onSelectVolume = { vol ->
+                            activeVolumePath = vol.rootPath
+                            currentPath = vol.rootPath
+                            query = ""
+                            deepSearch = false
+                            showSearchDropdown = false
+                        }
+                    )
                 }
 
                 // Pinned favorite folders strip
@@ -1237,6 +1054,24 @@ private fun RustyFilesScreen(
                     ) {
                         Text(
                             text = if (showHidden) "Hidden •" else "Hidden",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                newFolderName = ""
+                                addFolderError = null
+                                showAddFolderDialog = true
+                            },
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = "+ New Folder",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1531,9 +1366,6 @@ private fun RustyFilesScreen(
                         activeTab = activeTab,
                         onSelectTab = { nextTab ->
                             activeCategory = null
-                            quickAccessView = null
-                            liquidGlassAccent = nextTab.accentColor
-                            liquidGlassTrigger++
                             if (nextTab == AppTab.ANALYZE) {
                                 analyzerOpenVault = false
                                 openStorageAnalyzer()
@@ -1545,61 +1377,6 @@ private fun RustyFilesScreen(
                 }
             }
 
-            // Click-through liquid glass ripple & specular sheen when opening anything from the bottom dock
-            LiquidGlassDockOverlay(
-                triggerKey = liquidGlassTrigger,
-                accentColor = liquidGlassAccent,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // Quick Access side drawer triggered from top-left three-line menu / AS badge
-            val dlPath = File(activeRootPath, "Download").absolutePath
-            val activeDrawerDest = when {
-                quickAccessView != null -> quickAccessView!!
-                activeTab == AppTab.BROWSE && currentPath.equals(dlPath, ignoreCase = true) -> QuickAccessDestination.DOWNLOADS
-                else -> QuickAccessDestination.ALL_FILES
-            }
-            val internalVol = volumes.firstOrNull { it.kind == VolumeKind.INTERNAL } ?: activeVolume
-            QuickAccessSideDrawer(
-                visible = showQuickAccessDrawer,
-                activeDestination = activeDrawerDest,
-                internalVolume = internalVol,
-                onSelect = { dest ->
-                    showQuickAccessDrawer = false
-                    liquidGlassAccent = Color(0xFF6366F1)
-                    liquidGlassTrigger++
-                    when (dest) {
-                        QuickAccessDestination.ALL_FILES -> {
-                            quickAccessView = null
-                            activeCategory = null
-                            currentPath = activeRootPath
-                            query = ""
-                            deepSearch = false
-                            activeTab = AppTab.BROWSE
-                        }
-                        QuickAccessDestination.RECENT_FILES -> {
-                            activeCategory = null
-                            quickAccessView = QuickAccessDestination.RECENT_FILES
-                            loadRecentFiles()
-                        }
-                        QuickAccessDestination.STARRED_FILES -> {
-                            activeCategory = null
-                            quickAccessView = QuickAccessDestination.STARRED_FILES
-                        }
-                        QuickAccessDestination.DOWNLOADS -> {
-                            quickAccessView = null
-                            activeCategory = null
-                            val dl = File(activeRootPath, "Download")
-                            currentPath = if (dl.exists()) dl.absolutePath else activeRootPath
-                            query = ""
-                            deepSearch = false
-                            activeTab = AppTab.BROWSE
-                        }
-                    }
-                },
-                onDismiss = { showQuickAccessDrawer = false },
-                modifier = Modifier.fillMaxSize()
-            )
         }
     }
 
@@ -3159,33 +2936,41 @@ private fun AppHeader(
 ) {
     val cardBg = if (isDarkTheme) MaterialTheme.colorScheme.surfaceContainer else Color(0xFFFFFFFF)
     val cardBorder = if (isDarkTheme) MaterialTheme.colorScheme.outlineVariant else Color(0xFFE7ECF3)
-    val sparkleTint = Color(0xFFFFFFFF)
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val cardRadius = if (isLandscape) 16.dp else 18.dp
+    val iconSize = if (isLandscape) 30.dp else 36.dp
+    val iconRadius = if (isLandscape) 9.dp else 11.dp
+    val titleSp = if (isLandscape) 14.sp else 15.5.sp
+    val subtitleSp = if (isLandscape) 9.5.sp else 10.sp
+    val innerVerticalPad = if (isLandscape) 5.dp else 8.dp
+    val sectionGap = if (isLandscape) 4.dp else 6.dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(start = 12.dp, end = 12.dp, top = 36.dp, bottom = 4.dp)
+            .statusBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = if (isLandscape) 4.dp else 6.dp, bottom = 4.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(cardRadius))
                 .background(cardBg)
-                .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .border(1.dp, cardBorder, RoundedCornerShape(cardRadius))
+                .padding(horizontal = 12.dp, vertical = innerVerticalPad),
+            verticalArrangement = Arrangement.spacedBy(sectionGap)
         ) {
-            // Top row: Gradient squircle folder icon + RustyFiles title + status dot/subtitle
+            // Medium orientation-aware application name bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(iconSize)
+                        .clip(RoundedCornerShape(iconRadius))
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(Color(0xFF5B73F5), Color(0xFF06B6D4))
@@ -3197,31 +2982,30 @@ private fun AppHeader(
                     if (canGoUp) {
                         Text(
                             text = "←",
-                            fontSize = 22.sp,
+                            fontSize = if (isLandscape) 16.sp else 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                     } else {
-                        FolderGlyph(tint = Color.White, size = 24.dp)
+                        FolderGlyph(tint = Color.White, size = if (isLandscape) 17.dp else 20.dp)
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "AS FILE EXPLORER",
-                        fontSize = 19.sp,
+                        fontSize = titleSp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(1.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(6.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (backendName.startsWith("Rust") || backendName.contains("Ready")) Color(0xFF10B981)
@@ -3230,7 +3014,7 @@ private fun AppHeader(
                         )
                         Text(
                             text = "$backendName · Ver 11.2",
-                            fontSize = 11.sp,
+                            fontSize = subtitleSp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
