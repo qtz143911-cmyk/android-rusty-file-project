@@ -145,18 +145,43 @@ fun AppBottomNavBar(
                         label = "nav_tint_${tab.name}"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 1f,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                        targetValue = if (selected) 1.12f else 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
                         label = "nav_scale_${tab.name}"
+                    )
+                    val lensAlpha by animateFloatAsState(
+                        targetValue = if (selected) 1f else 0f,
+                        animationSpec = tween(260),
+                        label = "nav_lens_${tab.name}"
                     )
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .padding(horizontal = 2.dp, vertical = 5.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (selected) {
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.24f * lensAlpha),
+                                            tab.accentColor.copy(alpha = 0.16f * lensAlpha),
+                                            Color.White.copy(alpha = 0.08f * lensAlpha)
+                                        )
+                                    )
+                                } else {
+                                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                                }
+                            )
+                            .border(
+                                width = if (selected) 1.dp else 0.dp,
+                                color = if (selected) Color.White.copy(alpha = 0.42f * lensAlpha) else Color.Transparent,
+                                shape = RoundedCornerShape(18.dp)
+                            )
                             .clickable(
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() }
                             ) { onSelectTab(tab) }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -166,11 +191,11 @@ fun AppBottomNavBar(
                         ) {
                             BottomNavGlyph(tab = tab, tint = tint, filled = selected)
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = tab.label,
                             fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
                             color = tint,
                             maxLines = 1
                         )

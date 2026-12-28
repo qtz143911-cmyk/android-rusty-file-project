@@ -225,7 +225,7 @@ fun ToolboxScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF070B14), Color(0xFF0D1424), Color(0xFF090E1A))
+                    colors = listOf(Color(0xFFE6F3FF), Color(0xFFF3F8FF), Color(0xFFE0EFFD))
                 )
             )
             .verticalScroll(rememberScrollState())
@@ -242,8 +242,8 @@ fun ToolboxScreen(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF172033))
-                    .border(1.dp, (activeDarkPalette?.border ?: Color(0xFF38BDF8)).copy(alpha = 0.45f), CircleShape)
+                    .background(Color.White)
+                    .border(1.2.dp, (activeDarkPalette?.accent ?: Color(0xFF0284C7)).copy(alpha = 0.45f), CircleShape)
                     .clickable {
                         when {
                             activeCategory != null -> activeCategory = null
@@ -253,7 +253,7 @@ fun ToolboxScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
+                Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -264,19 +264,20 @@ fun ToolboxScreen(
                     },
                     fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFF8FAFC),
+                    color = Color(0xFF0F172A),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 val readyCount = remember { ToolboxCatalog.allTools.count { it.status == ToolStatus.READY } }
                 Text(
                     text = when {
-                        activeCategory != null -> "${ToolboxCatalog.countByCategory(activeCategory!!)} dark tools · Hold to pin"
+                        activeCategory != null -> "${ToolboxCatalog.countByCategory(activeCategory!!)} tools · Hold to pin"
                         startWithFile != null -> "Matching tools for .${startWithFile!!.extension.uppercase()}"
                         else -> "${ToolboxCatalog.allTools.size} tools · $readyCount ready on-device"
                     },
                     fontSize = 11.5.sp,
-                    color = Color(0xFF94A3B8)
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF475569)
                 )
             }
             if (activeCategory != null && activeDarkPalette != null) {
@@ -297,51 +298,47 @@ fun ToolboxScreen(
             }
         }
 
-        // Modern glowing dark search pill
+        // Modern highlighted search pill
         if (activeCategory == null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(Color(0xFF10192B), Color(0xFF18223A))
-                        )
-                    )
+                    .background(Color.White)
                     .border(
-                        1.2.dp,
-                        Brush.horizontalGradient(colors = listOf(Color(0xFF38BDF8), Color(0xFF818CF8))),
+                        1.4.dp,
+                        Brush.horizontalGradient(colors = listOf(Color(0xFF0284C7), Color(0xFF6366F1))),
                         RoundedCornerShape(22.dp)
                     )
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SearchGlyph(tint = Color(0xFF38BDF8), size = 17.dp)
+                SearchGlyph(tint = Color(0xFF0284C7), size = 17.dp)
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
-                        Text("Search 75 dark tools...", fontSize = 13.sp, color = Color(0xFF94A3B8))
+                        Text("Search 75 tools...", fontSize = 13.sp, color = Color(0xFF64748B))
                     }
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFF8FAFC)),
-                        cursorBrush = SolidColor(Color(0xFF38BDF8)),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF0F172A)),
+                        cursorBrush = SolidColor(Color(0xFF0284C7)),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 if (query.isNotEmpty()) {
                     Text(
-                        "×", fontSize = 18.sp, color = Color(0xFFE2E8F0),
+                        "×", fontSize = 18.sp, color = Color(0xFF334155),
                         modifier = Modifier.clickable { query = "" }
                     )
                 }
             }
         }
 
-        // Colorful dark weight / readiness filter chips
+        // Weight / readiness filter chips crisp on light background
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -351,19 +348,19 @@ fun ToolboxScreen(
             ToolboxFilter.entries.forEach { f ->
                 val selected = selectedFilter == f
                 val chipColor = when (f) {
-                    ToolboxFilter.ALL -> Color(0xFF38BDF8)
-                    ToolboxFilter.LIGHT -> Color(0xFF10B981)
-                    ToolboxFilter.MEDIUM -> Color(0xFFF59E0B)
-                    ToolboxFilter.HEAVY -> Color(0xFFF43F5E)
-                    ToolboxFilter.READY -> Color(0xFFA78BFA)
+                    ToolboxFilter.ALL -> Color(0xFF0284C7)
+                    ToolboxFilter.LIGHT -> Color(0xFF059669)
+                    ToolboxFilter.MEDIUM -> Color(0xFFD97706)
+                    ToolboxFilter.HEAVY -> Color(0xFFE11D48)
+                    ToolboxFilter.READY -> Color(0xFF7C3AED)
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (selected) chipColor.copy(alpha = 0.24f) else Color(0xFF131C2E))
+                        .background(if (selected) chipColor else Color.White)
                         .border(
                             width = if (selected) 1.4.dp else 1.dp,
-                            color = if (selected) chipColor else Color(0xFF28354D),
+                            color = if (selected) chipColor else Color(0xFFCBD5E1),
                             shape = RoundedCornerShape(50)
                         )
                         .clickable { selectedFilter = f }
@@ -373,7 +370,7 @@ fun ToolboxScreen(
                         text = f.displayLabel(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) chipColor else Color(0xFFCBD5E1)
+                        color = if (selected) Color.White else Color(0xFF1E293B)
                     )
                 }
             }
@@ -393,7 +390,7 @@ fun ToolboxScreen(
                 Text(
                     "No tools match this filter.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFF475569),
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
             } else {
@@ -402,9 +399,9 @@ fun ToolboxScreen(
                     if (sectionName.isNotBlank()) {
                         Text(
                             text = sectionName,
-                            fontSize = 13.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFFE2E8F0)
+                            color = Color(0xFF0F172A)
                         )
                     }
                     items.chunked(2).forEach { pair ->
@@ -436,7 +433,8 @@ fun ToolboxScreen(
             Text(
                 text = "Weight legend:  L = Light  ·  M = Medium  ·  H = Heavy   |   Hold a tool to pin it",
                 fontSize = 10.5.sp,
-                color = Color(0xFF94A3B8),
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF475569),
                 modifier = Modifier.padding(top = 4.dp)
             )
         } else {
@@ -475,7 +473,7 @@ fun ToolboxScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Start with a file", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF8FAFC))
-                    Text("Pick any file to see matching dark tools", fontSize = 12.sp, color = Color(0xFFBBF7D0))
+                    Text("Pick any file to see matching tools", fontSize = 12.sp, color = Color(0xFFBBF7D0))
                 }
                 Text("›", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDCFA63))
             }
@@ -486,8 +484,8 @@ fun ToolboxScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Used most", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF8FAFC))
-                Text("Hold a tool to pin it", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                Text("Used most", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                Text("Hold a tool to pin it", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFF475569))
             }
             val pinnedTools = remember(pinnedIds) {
                 pinnedIds.mapNotNull { id -> ToolboxCatalog.allTools.find { it.id == id } }.take(4)
@@ -503,7 +501,7 @@ fun ToolboxScreen(
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Brush.verticalGradient(listOf(pal.bgStart, pal.bgEnd)))
-                            .border(1.dp, pal.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .border(1.dp, pal.border.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                             .clickable { openTool(tool) }
                             .padding(horizontal = 6.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -538,8 +536,8 @@ fun ToolboxScreen(
                 }
             }
 
-            // All tools 2-column colorful DARK jewel-tone category cards
-            Text("All tools", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF8FAFC))
+            // All tools 2-column colorful DARK jewel-tone category cards popping against light background
+            Text("All tools", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
             ToolCategory.entries.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -557,7 +555,7 @@ fun ToolboxScreen(
                                         colors = listOf(pal.bgStart, pal.bgEnd)
                                     )
                                 )
-                                .border(1.2.dp, pal.border.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                                .border(1.2.dp, pal.border.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
                                 .clickable { activeCategory = cat }
                                 .padding(horizontal = 13.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -607,7 +605,8 @@ fun ToolboxScreen(
             Text(
                 text = "Pick a tool, then choose files. All 75 tools are active · Hold any tool to pin it.",
                 fontSize = 11.sp,
-                color = Color(0xFF94A3B8),
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF475569),
                 modifier = Modifier.padding(top = 4.dp)
             )
         }

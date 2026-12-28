@@ -159,11 +159,20 @@ import com.rustyfiles.android.storage.MediaCategory
 import com.rustyfiles.android.storage.CategoryScanSummary
 import com.rustyfiles.android.storage.CategoryScanner
 import com.rustyfiles.android.ui.folderColorById
+import com.rustyfiles.android.ui.LiquidGlassDockOverlay
 import com.rustyfiles.android.utils.FileHashes
 import com.rustyfiles.android.utils.FileOpener
 import com.rustyfiles.android.utils.HashCalculator
+import com.rustyfiles.android.utils.SearchSuggestion
+import com.rustyfiles.android.utils.SmartSearchSuggester
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -374,6 +383,35 @@ private fun RustyFilesScreen(
         mutableIntStateOf(prefs.getInt("grid_columns", 4).coerceIn(3, 6))
     }
     var activeTab by remember { mutableStateOf(AppTab.HOME) }
+    var liquidGlassTrigger by remember { mutableIntStateOf(0) }
+    var liquidGlassAccent by remember { mutableStateOf(AppTab.HOME.accentColor) }
+    var searchSuggestions by remember { mutableStateOf<List<SearchSuggestion>>(emptyList()) }
+    var showSearchDropdown by remember { mutableStateOf(false) }
+    var showAddFolderDialog by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    var addFolderError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(query, currentPath, activeRootPath, showHidden, deepSearch, rows) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            searchSuggestions = emptyList()
+            showSearchDropdown = false
+            return@LaunchedEffect
+        }
+        delay(90)
+        val found = withContext(Dispatchers.IO) {
+            SmartSearchSuggester.findSuggestions(
+                rootPath = activeRootPath,
+                currentPath = currentPath,
+                currentRows = rows,
+                query = q,
+                includeHidden = showHidden,
+                deepSearch = deepSearch,
+                maxResults = 8
+            )
+        }
+        searchSuggestions = found
+        showSearchDropdown = found.isNotEmpty()
+    }
     var activeCategory by remember { mutableStateOf<MediaCategory?>(null) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var categoryScanSummary by remember { mutableStateOf(CategoryScanSummary()) }
@@ -861,8 +899,67 @@ private fun RustyFilesScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
 
-                // Storage Volume Switcher (compact single-line bar)
-                if (volumes.isNotEmpty() && query.isBlank()) {
+                // Top Add Folder module in Browse
+                val currentFolderDisplay = remember(currentPath, activeRootPath, activeVolume) {
+                    val base = File(currentPath).name
+                    if (currentPath == activeRootPath || base.isBlank() || base == "0") {
+                        activeVolume?.label?.takeIf { it.isNotBlank() && it != "0" } ?: "Internal Storage"
+                    } else base
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF0F172A), Color(0xFF1E1B4B))
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.horizontalGradient(colors = listOf(Color(0xFF34D399), Color(0xFF38BDF8))),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable {
+                            newFolderName = ""
+                            addFolderError = null
+                            showAddFolderDialog = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF10B981).copy(alpha = 0.24f))
+                            .border(1.dp, Color(0xFF34D399), RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF34D399))
+                    }
+                    Text(
+                        text = "Add Folder",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "in $currentFolderDisplay",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("›", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
+                }
+
+                // Storage Volume Switcher (stays visible above Search Bar so Internal Storage is always anchored)
+                if (volumes.isNotEmpty()) {
                     StorageVolumeSwitcher(
                         volumes = volumes,
                         activeRootPath = activeRootPath,
@@ -871,8 +968,57 @@ private fun RustyFilesScreen(
                             currentPath = vol.rootPath
                             query = ""
                             deepSearch = false
+                            showSearchDropdown = false
                         }
                     )
+                }
+
+                // Upgraded Search Bar positioned directly below Internal Storage with smart dropdown suggestions
+                if (!browseSelectMode && browseSelectedPaths.isEmpty()) {
+                    SearchBarBox(
+                        query = query,
+                        deepSearch = deepSearch,
+                        onQueryChange = {
+                            query = it
+                            if (it.isBlank()) showSearchDropdown = false
+                        },
+                        onClear = {
+                            query = ""
+                            deepSearch = false
+                            searchSuggestions = emptyList()
+                            showSearchDropdown = false
+                        },
+                        onToggleDeep = { deepSearch = !deepSearch }
+                    )
+                    if (showSearchDropdown && query.isNotBlank() && searchSuggestions.isNotEmpty()) {
+                        SearchSuggestionsDropdown(
+                            query = query,
+                            suggestions = searchSuggestions,
+                            onSelectSuggestion = { sug ->
+                                showSearchDropdown = false
+                                searchSuggestions = emptyList()
+                                if (sug.isDir) {
+                                    currentPath = sug.path
+                                    query = ""
+                                    deepSearch = false
+                                } else {
+                                    val targetFile = File(sug.path)
+                                    currentPath = sug.parentPath
+                                    query = ""
+                                    deepSearch = false
+                                    selectedItem = FileRow(
+                                        name = targetFile.name,
+                                        ext = targetFile.extension.lowercase(Locale.US),
+                                        isDir = false,
+                                        size = targetFile.length(),
+                                        modifiedMs = targetFile.lastModified(),
+                                        isHidden = targetFile.name.startsWith(".")
+                                    )
+                                }
+                            },
+                            onDismiss = { showSearchDropdown = false }
+                        )
+                    }
                 }
 
                 // Pinned favorite folders strip
@@ -910,7 +1056,7 @@ private fun RustyFilesScreen(
 
                 // Breadcrumb path navigation
                 BreadcrumbBar(
-                    rootLabel = if (activeVolume?.kind == VolumeKind.SD_CARD) activeVolume.label else "Internal",
+                    rootLabel = if (activeVolume?.kind == VolumeKind.SD_CARD) activeVolume.label else "Internal Storage",
                     rootPath = activeRootPath,
                     currentPath = currentPath,
                     onSelectPath = {
@@ -1013,7 +1159,7 @@ private fun RustyFilesScreen(
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols),
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 210.dp),
+                                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 156.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1054,7 +1200,7 @@ private fun RustyFilesScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 210.dp),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 156.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             items(rows, key = { "${it.isDir}:${it.name}" }) { item ->
@@ -1259,23 +1405,12 @@ private fun RustyFilesScreen(
                             )
                         }
                     }
-                    // Search bar moved into bottom navigation panel (removed from top of Browse view)
-                    if (activeTab == AppTab.BROWSE && !browseSelectMode && browseSelectedPaths.isEmpty()) {
-                        SearchBarBox(
-                            query = query,
-                            deepSearch = deepSearch,
-                            onQueryChange = { query = it },
-                            onClear = {
-                                query = ""
-                                deepSearch = false
-                            },
-                            onToggleDeep = { deepSearch = !deepSearch }
-                        )
-                    }
                     AppBottomNavBar(
                         activeTab = activeTab,
                         onSelectTab = { nextTab ->
                             activeCategory = null
+                            liquidGlassAccent = nextTab.accentColor
+                            liquidGlassTrigger++
                             if (nextTab == AppTab.ANALYZE) {
                                 analyzerOpenVault = false
                                 openStorageAnalyzer()
@@ -1286,7 +1421,92 @@ private fun RustyFilesScreen(
                     )
                 }
             }
+
+            // Click-through liquid glass ripple & specular sheen when opening anything from the bottom dock
+            LiquidGlassDockOverlay(
+                triggerKey = liquidGlassTrigger,
+                accentColor = liquidGlassAccent,
+                modifier = Modifier.fillMaxSize()
+            )
         }
+    }
+
+    if (showAddFolderDialog) {
+        val parentLabel = File(currentPath).name.let {
+            if (currentPath == activeRootPath || it.isBlank() || it == "0") {
+                activeVolume?.label?.takeIf { lbl -> lbl.isNotBlank() && lbl != "0" } ?: "Internal Storage"
+            } else it
+        }
+        AlertDialog(
+            onDismissRequest = { showAddFolderDialog = false },
+            title = { Text("Add Folder", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Creating inside: $parentLabel",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = {
+                            newFolderName = it
+                            addFolderError = null
+                        },
+                        label = { Text("Folder name") },
+                        singleLine = true,
+                        isError = addFolderError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    addFolderError?.let { err ->
+                        Text(
+                            text = err,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newFolderName.trim()
+                        val validationError = when {
+                            trimmed.isEmpty() -> "Enter a folder name"
+                            trimmed == "." || trimmed == ".." || trimmed.contains('/') || trimmed.contains('\\') ->
+                                "Folder name cannot contain / or \\"
+                            File(currentPath, trimmed).exists() -> "A file or folder named \"$trimmed\" already exists"
+                            else -> null
+                        }
+                        if (validationError != null) {
+                            addFolderError = validationError
+                            return@Button
+                        }
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { File(currentPath, trimmed).mkdirs() }.getOrDefault(false)
+                            }
+                            if (ok) {
+                                showAddFolderDialog = false
+                                newFolderName = ""
+                                refreshTick++
+                                Toast.makeText(context, "Created folder: $trimmed", Toast.LENGTH_SHORT).show()
+                            } else {
+                                addFolderError = "Could not create folder here. Check storage permission."
+                            }
+                        }
+                    }
+                ) {
+                    Text("Create", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showAddFolderDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     // Item details + Inspector (Thumbnail, Color Tags, Hash, Nearby Share, Recycle Bin)
@@ -2287,8 +2507,9 @@ private fun StorageVolumeSwitcher(
                         }
                         Text(
                             text = vol.label,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -2984,7 +3205,7 @@ private fun BreadcrumbBar(
                     text = label,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (isLast || index == 0) FontWeight.ExtraBold else FontWeight.SemiBold,
                     color = if (isLast) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3112,6 +3333,127 @@ private fun SearchBarBox(
                 fontWeight = FontWeight.Bold,
                 color = if (deepSearch) Color.White else Color(0xFFE2E8F0)
             )
+        }
+    }
+}
+
+@Composable
+private fun SearchSuggestionsDropdown(
+    query: String,
+    suggestions: List<SearchSuggestion>,
+    onSelectSuggestion: (SearchSuggestion) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val qLower = remember(query) { query.trim().lowercase(Locale.US) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF0F172A),
+        shadowElevation = 12.dp,
+        border = BorderStroke(
+            1.2.dp,
+            Brush.horizontalGradient(listOf(Color(0xFF38BDF8), Color(0xFF818CF8)))
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 260.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Matching files & folders (${suggestions.size})",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF7DD3FC)
+                )
+                Text(
+                    text = "Close ×",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF94A3B8),
+                    modifier = Modifier.clickable(onClick = onDismiss)
+                )
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            suggestions.forEach { sug ->
+                val badgeColor = when (sug.matchKind) {
+                    "Exact" -> Color(0xFF34D399)
+                    "Prefix" -> Color(0xFF38BDF8)
+                    "Match" -> Color(0xFFA78BFA)
+                    else -> Color(0xFFFBBF24)
+                }
+                val highlighted = remember(sug.name, qLower) {
+                    buildAnnotatedString {
+                        val lower = sug.name.lowercase(Locale.US)
+                        val idx = if (qLower.isNotEmpty()) lower.indexOf(qLower) else -1
+                        if (idx >= 0) {
+                            append(sug.name.substring(0, idx))
+                            withStyle(SpanStyle(color = Color(0xFF38BDF8), fontWeight = FontWeight.ExtraBold)) {
+                                append(sug.name.substring(idx, idx + qLower.length))
+                            }
+                            append(sug.name.substring(idx + qLower.length))
+                        } else {
+                            append(sug.name)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectSuggestion(sug) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    FileBadgeIcon(
+                        isDir = sug.isDir,
+                        ext = if (sug.isDir) "" else sug.name.substringAfterLast('.', ""),
+                        size = 28.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = highlighted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF8FAFC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (sug.isDir) "Folder · ${sug.parentLabel}"
+                            else "${formatSize(sug.sizeBytes)} · ${sug.parentLabel}",
+                            fontSize = 10.sp,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(badgeColor.copy(alpha = 0.20f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = sug.matchKind,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor
+                        )
+                    }
+                }
+            }
         }
     }
 }
