@@ -27,13 +27,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,13 +50,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.rustyfiles.android.storage.DirectoryAnalysis
 import com.rustyfiles.android.storage.StorageVolumeInfo
 import com.rustyfiles.android.toolbox.ToolboxEngine
@@ -73,6 +74,16 @@ private val BAR_PALETTE = listOf(
     Color(0xFF0EA5E9), // Sky
     Color(0xFF94A3B8)  // Slate (Other / Loose files)
 )
+
+private fun formatSmartSize(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    val gb = safe / (1024.0 * 1024.0 * 1024.0)
+    return if (gb >= 1.0) {
+        String.format(Locale.US, "%.2f GB", gb)
+    } else {
+        ToolboxEngine.formatBytesReadable(safe)
+    }
+}
 
 private data class StorageBarItem(
     val label: String,
@@ -117,23 +128,23 @@ fun AnalyzerBottomLeftDock(
         Canvas(modifier = Modifier.size(17.dp)) {
             val w = size.width
             val h = size.height
-            val barW = w * 0.19f
-            val heights = listOf(0.46f, 0.90f, 0.66f)
-            val colors = listOf(Color.White.copy(alpha = 0.85f), Color(0xFFDCFA63), Color.White)
-            heights.forEachIndexed { idx, frac ->
-                val x = w * (0.09f + idx * 0.31f)
-                val bh = h * frac
+            val barH = h * 0.20f
+            val widths = listOf(0.92f, 0.64f, 0.44f)
+            val colors = listOf(Color(0xFFDCFA63), Color.White, Color.White.copy(alpha = 0.78f))
+            widths.forEachIndexed { idx, frac ->
+                val y = h * (0.10f + idx * 0.30f)
+                val bw = w * frac
                 drawRoundRect(
                     color = colors[idx],
-                    topLeft = Offset(x, h - bh),
-                    size = Size(barW, bh),
-                    cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    topLeft = Offset(0f, y),
+                    size = Size(bw, barH),
+                    cornerRadius = CornerRadius(barH / 2f, barH / 2f)
                 )
             }
         }
         Text(
             text = "Analyzer",
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 1
@@ -292,565 +303,610 @@ fun StorageAnalyzerPieDialog(
         selectedPaths.map { File(it) }.filter { it.exists() }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (canGoUp) {
-                    Text(
-                        text = "←",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable(onClick = onNavigateUp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (showVaultExtra) "Vault (Extra)"
-                        else File(currentPath).name.ifBlank { volume?.label ?: "Storage Analyzer" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (showVaultExtra) "Private hidden storage • PIN protected"
-                        else result?.engineUsed ?: "Scanning storage...",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (showVaultExtra) Color(0xFF7C3AED)
-                        else if (isRust) Color(0xFF10B981) else Color(0xFFF59E0B)
-                    )
-                }
-                if (!showVaultExtra && selectedPaths.isNotEmpty()) {
-                    Text(
-                        text = "${selectedPaths.size} sel",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+    val displayTitle = remember(showVaultExtra, currentPath, rootPath, volume) {
+        if (showVaultExtra) {
+            "Vault (Extra)"
+        } else {
+            val baseName = File(currentPath).name
+            if (currentPath == rootPath || baseName.isBlank() || baseName == "0") {
+                volume?.label?.takeIf { it.isNotBlank() && it != "0" } ?: "Internal Storage"
+            } else {
+                baseName
             }
-        },
-        text = {
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .heightIn(max = 700.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Module Tabs: Storage Analyzer | Vault (Extra)
+                // Header
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(false to "Storage Analyzer", true to "Vault (Extra)").forEach { (isVaultTab, label) ->
-                        val active = showVaultExtra == isVaultTab
-                        val tabBg = if (isVaultTab) Color(0xFF7C3AED) else Color(0xFF0891B2)
+                    if (canGoUp) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (active) tabBg else Color.Transparent)
-                                .clickable { showVaultExtra = isVaultTab }
-                                .padding(vertical = 8.dp),
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable(onClick = onNavigateUp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = label,
-                                fontSize = 11.sp,
+                                text = "←",
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayTitle,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (showVaultExtra) "Private hidden storage • PIN protected"
+                            else result?.engineUsed ?: "Scanning storage...",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (showVaultExtra) Color(0xFF7C3AED)
+                            else if (isRust) Color(0xFF10B981) else Color(0xFFD97706)
+                        )
+                    }
+                    if (!showVaultExtra && selectedPaths.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "${selectedPaths.size} sel",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
                 }
 
-                if (showVaultExtra) {
-                    VaultDashboardScreen(
-                        embedded = true,
-                        onOpenVaultFolder = { vaultPath ->
-                            onDismiss()
-                            onOpenVaultFolder(vaultPath)
-                        }
-                    )
-                } else {
-                // Internal Storage / SD Card Switcher
-                val showVolumes = if (volumes.isNotEmpty()) volumes else listOfNotNull(volume)
-                if (showVolumes.isNotEmpty()) {
+                // Scrollable Body
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Module Tabs: Storage Analyzer | Vault (Extra)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(4.dp),
+                            .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        showVolumes.forEach { vol ->
-                            val isSelected = volume?.rootPath == vol.rootPath
-                            val isSd = vol.kind.name.contains("SD", ignoreCase = true) ||
-                                vol.label.contains("SD", ignoreCase = true)
-                            val title = if (isSd) "SD Card" else "Internal Storage"
-                            val usedText = ToolboxEngine.formatBytesReadable(vol.usedBytes)
+                        listOf(false to "Storage Analyzer", true to "Vault (Extra)").forEach { (isVaultTab, label) ->
+                            val active = showVaultExtra == isVaultTab
+                            val tabBg = if (isVaultTab) Color(0xFF7C3AED) else Color(0xFF0891B2)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        if (isSelected) Color(0xFF4F46E5) else Color.Transparent
-                                    )
-                                    .clickable(enabled = !isSelected) { onSelectVolume(vol) }
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    .background(if (active) tabBg else Color.Transparent)
+                                    .clickable { showVaultExtra = isVaultTab }
+                                    .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = if (isSd) "SD • $title" else title,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "$usedText used",
-                                        fontSize = 9.sp,
-                                        color = if (isSelected) Color.White.copy(alpha = 0.85f)
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                        if (showVolumes.size == 1) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "SD Card",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = "Not inserted",
-                                        fontSize = 9.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                        maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    text = label,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
-                }
 
-                if (loading) {
-                    Spacer(Modifier.height(24.dp))
-                    CircularProgressIndicator(strokeWidth = 3.dp)
-                    Text("Analyzing with Rust engine...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(24.dp))
-                } else if (result == null) {
-                    Text("Unable to read this folder.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    // Animated Thin Vertical Bar Graph (replaces pie chart)
-                    val focused = selectedBarIdx?.let { bars.getOrNull(it) }
-                    if (result.totalBytes > 0L && bars.isNotEmpty()) {
-                        val maxBarBytes = bars.maxOf { it.bytes }.coerceAtLeast(1L)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0xFF0F172A), Color(0xFF172033))
-                                    )
-                                )
-                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = focused?.label ?: "Total Used",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF94A3B8),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = ToolboxEngine.formatBytesReadable(focused?.bytes ?: result.totalBytes),
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = focused?.color ?: Color(0xFFF8FAFC)
-                                    )
-                                }
-                                Text(
-                                    text = if (focused != null) {
-                                        String.format(Locale.US, "%.1f%% of dir", focused.percent * 100f)
-                                    } else {
-                                        "${result.folders.size} dir · ${result.looseFiles.size} file"
-                                    },
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = focused?.color ?: Color(0xFF38BDF8)
-                                )
+                    if (showVaultExtra) {
+                        VaultDashboardScreen(
+                            embedded = true,
+                            onOpenVaultFolder = { vaultPath ->
+                                onDismiss()
+                                onOpenVaultFolder(vaultPath)
                             }
-
-                            Box(
+                        )
+                    } else {
+                        // Internal Storage / SD Card Switcher (50-50 width, smart GB sizing)
+                        val showVolumes = if (volumes.isNotEmpty()) volumes else listOfNotNull(volume)
+                        if (showVolumes.isNotEmpty()) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(126.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                // Subtle horizontal grid lines
-                                Canvas(modifier = Modifier.matchParentSize()) {
-                                    val gridColor = Color(0xFF334155).copy(alpha = 0.55f)
-                                    for (step in 0..3) {
-                                        val y = size.height * (step / 3f)
-                                        drawLine(
-                                            color = gridColor,
-                                            start = Offset(0f, y),
-                                            end = Offset(size.width, y),
-                                            strokeWidth = 1.dp.toPx()
-                                        )
+                                showVolumes.forEach { vol ->
+                                    val isSelected = volume?.rootPath == vol.rootPath
+                                    val isSd = vol.kind.name.contains("SD", ignoreCase = true) ||
+                                        vol.label.contains("SD", ignoreCase = true)
+                                    val title = if (isSd) "SD Card" else "Internal Storage"
+                                    val usedText = formatSmartSize(vol.usedBytes)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (isSelected) Color(0xFF4F46E5) else Color.Transparent)
+                                            .clickable(enabled = !isSelected) { onSelectVolume(vol) }
+                                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = if (isSd) "SD • $title" else title,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "$usedText used",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isSelected) Color.White.copy(alpha = 0.90f)
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
-                                // Thin vertical bars evenly spaced with tap focus
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(126.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    bars.forEachIndexed { idx, item ->
-                                        val ratio = (item.bytes.toFloat() / maxBarBytes.toFloat()).coerceIn(0.05f, 1f)
-                                        val isSel = selectedBarIdx == idx
-                                        val barColor = if (selectedBarIdx == null || isSel) item.color else item.color.copy(alpha = 0.35f)
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable {
-                                                    selectedBarIdx = if (isSel) null else idx
-                                                },
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Bottom
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(if (isSel) 14.dp else 10.dp)
-                                                    .height(110.dp),
-                                                contentAlignment = Alignment.BottomCenter
-                                            ) {
-                                                Canvas(
-                                                    modifier = Modifier
-                                                        .width(if (isSel) 14.dp else 10.dp)
-                                                        .height(110.dp)
-                                                ) {
-                                                    val r = CornerRadius(size.width / 2f, size.width / 2f)
-                                                    drawRoundRect(
-                                                        color = Color(0xFF1E293B),
-                                                        size = size,
-                                                        cornerRadius = r
-                                                    )
-                                                    val h = (size.height * ratio * barGrowFactor).coerceAtLeast(size.width)
-                                                    drawRoundRect(
-                                                        color = barColor,
-                                                        topLeft = Offset(0f, size.height - h),
-                                                        size = Size(size.width, h),
-                                                        cornerRadius = r
-                                                    )
-                                                }
-                                            }
-                                            Spacer(Modifier.height(4.dp))
+                                if (showVolumes.size == 1) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(
-                                                text = item.label.take(5),
-                                                fontSize = 8.sp,
-                                                fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium,
-                                                color = if (isSel) item.color else Color(0xFFCBD5E1),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Clip
+                                                text = "SD Card",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = "Not inserted",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                                maxLines = 1
                                             )
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Single-line Action Bar: Cut | Copy | Move | More ▾ (popup menu)
-                    val hasSel = selectedFiles.isNotEmpty()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AnalyzerTableCell("Cut", Color(0xFF7C3AED), hasSel, Modifier.weight(1f)) {
-                            onCutSelected(selectedFiles)
-                            selectedPaths = emptySet()
-                        }
-                        AnalyzerTableDivider()
-                        AnalyzerTableCell("Copy", Color(0xFF2563EB), hasSel, Modifier.weight(1f)) {
-                            onCopySelected(selectedFiles)
-                            selectedPaths = emptySet()
-                        }
-                        AnalyzerTableDivider()
-                        AnalyzerTableCell("Move", Color(0xFF0891B2), hasSel, Modifier.weight(1f)) {
-                            onMoveSelected(selectedFiles)
-                            selectedPaths = emptySet()
-                        }
-                        AnalyzerTableDivider()
-                        Box(modifier = Modifier.weight(1.08f)) {
-                            AnalyzerTableCell("More ▾", Color(0xFF10B981), enabled = true, modifier = Modifier.fillMaxWidth()) {
-                                actionMenuExpanded = true
-                            }
-                            DropdownMenu(
-                                expanded = actionMenuExpanded,
-                                onDismissRequest = { actionMenuExpanded = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (hasClipboard) "Paste (${clipboardSummary?.take(12) ?: "clip"})" else "Paste here",
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (hasClipboard) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                        if (loading) {
+                            Spacer(Modifier.height(20.dp))
+                            CircularProgressIndicator(strokeWidth = 3.dp)
+                            Text("Analyzing storage...", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(20.dp))
+                        } else if (result == null) {
+                            Text("Unable to read this folder.", fontSize = 13.sp)
+                        } else {
+                            // Compact Horizontal Bar Graph (replaces vertical bar chart, zero label clipping!)
+                            val focused = selectedBarIdx?.let { bars.getOrNull(it) }
+                            if (result.totalBytes > 0L && bars.isNotEmpty()) {
+                                val maxBarBytes = bars.maxOf { it.bytes }.coerceAtLeast(1L)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(Color(0xFF0F172A), Color(0xFF172033))
+                                            )
                                         )
-                                    },
-                                    enabled = hasClipboard,
-                                    onClick = {
-                                        actionMenuExpanded = false
-                                        onPasteHere()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = focused?.label ?: "Total Used",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFFCBD5E1),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = formatSmartSize(focused?.bytes ?: result.totalBytes),
+                                                fontSize = 16.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = focused?.color ?: Color(0xFFF8FAFC)
+                                            )
+                                        }
                                         Text(
-                                            if (hasSel) "Permanent Delete (${selectedFiles.size})" else "Permanent Delete",
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (hasSel) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = if (focused != null) {
+                                                String.format(Locale.US, "%.1f%% of dir", focused.percent * 100f)
+                                            } else {
+                                                "${result.folders.size} dir · ${result.looseFiles.size} file"
+                                            },
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = focused?.color ?: Color(0xFF38BDF8)
                                         )
-                                    },
-                                    enabled = hasSel,
-                                    onClick = {
-                                        actionMenuExpanded = false
-                                        onDeleteSelected(selectedFiles)
-                                        selectedPaths = emptySet()
                                     }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Select All") },
-                                    enabled = result.folders.isNotEmpty() || result.looseFiles.isNotEmpty(),
-                                    onClick = {
-                                        actionMenuExpanded = false
-                                        selectedPaths = (result.folders.map { it.path } + result.looseFiles.map { it.path }).toSet()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Clear Selection") },
-                                    enabled = hasSel,
-                                    onClick = {
-                                        actionMenuExpanded = false
-                                        selectedPaths = emptySet()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Rescan") },
-                                    onClick = {
-                                        actionMenuExpanded = false
-                                        onRescan()
-                                    }
-                                )
-                            }
-                        }
-                    }
 
-                    // Subfolders section (with Canvas progress bars + checkboxes + drill-down)
-                    if (result.folders.isNotEmpty()) {
-                        Text(
-                            text = "Folders (${result.folders.size})",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        result.folders.forEachIndexed { idx, folder ->
-                            val barColor = BAR_PALETTE[idx % BAR_PALETTE.size]
-                            val isChecked = folder.path in selectedPaths
+                                    // Compact horizontal bars — readable full names, sizes & percentages
+                                    bars.forEachIndexed { idx, item ->
+                                        val ratio = (item.bytes.toFloat() / maxBarBytes.toFloat()).coerceIn(0.03f, 1f)
+                                        val isSel = selectedBarIdx == idx
+                                        val barColor = if (selectedBarIdx == null || isSel) item.color else item.color.copy(alpha = 0.35f)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (isSel) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                                                .clickable {
+                                                    selectedBarIdx = if (isSel) null else idx
+                                                }
+                                                .padding(vertical = 2.dp, horizontal = 2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(barColor)
+                                                )
+                                                Text(
+                                                    text = item.label,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Bold,
+                                                    color = Color(0xFFF8FAFC),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = "${formatSmartSize(item.bytes)} · ${String.format(Locale.US, "%.1f%%", item.percent * 100f)}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = barColor,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Canvas(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(7.dp)
+                                            ) {
+                                                val r = CornerRadius(size.height / 2f, size.height / 2f)
+                                                drawRoundRect(
+                                                    color = Color(0xFF1E293B),
+                                                    size = size,
+                                                    cornerRadius = r
+                                                )
+                                                val w = (size.width * ratio * barGrowFactor).coerceAtLeast(size.height)
+                                                drawRoundRect(
+                                                    color = barColor,
+                                                    size = Size(w.coerceAtMost(size.width), size.height),
+                                                    cornerRadius = r
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Single-line Action Bar: Cut | Copy | Move | More ▾ (popup menu)
+                            val hasSel = selectedFiles.isNotEmpty()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (isChecked) barColor.copy(alpha = 0.14f)
-                                        else MaterialTheme.colorScheme.surfaceContainerLow
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (isChecked) barColor else Color.Transparent,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                AnalyzerCheckBox(isChecked, barColor) { toggleSelect(folder.path) }
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { onDrillDown(folder.path) },
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "📁 ${folder.name}",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                AnalyzerTableCell("Cut", Color(0xFF7C3AED), hasSel, Modifier.weight(1f)) {
+                                    onCutSelected(selectedFiles)
+                                    selectedPaths = emptySet()
+                                }
+                                AnalyzerTableDivider()
+                                AnalyzerTableCell("Copy", Color(0xFF2563EB), hasSel, Modifier.weight(1f)) {
+                                    onCopySelected(selectedFiles)
+                                    selectedPaths = emptySet()
+                                }
+                                AnalyzerTableDivider()
+                                AnalyzerTableCell("Move", Color(0xFF0891B2), hasSel, Modifier.weight(1f)) {
+                                    onMoveSelected(selectedFiles)
+                                    selectedPaths = emptySet()
+                                }
+                                AnalyzerTableDivider()
+                                Box(modifier = Modifier.weight(1.08f)) {
+                                    AnalyzerTableCell("More ▾", Color(0xFF059669), enabled = true, modifier = Modifier.fillMaxWidth()) {
+                                        actionMenuExpanded = true
+                                    }
+                                    DropdownMenu(
+                                        expanded = actionMenuExpanded,
+                                        onDismissRequest = { actionMenuExpanded = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    if (hasClipboard) "Paste (${clipboardSummary?.take(14) ?: "clip"})" else "Paste here",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (hasClipboard) Color(0xFF059669) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            },
+                                            enabled = hasClipboard,
+                                            onClick = {
+                                                actionMenuExpanded = false
+                                                onPasteHere()
+                                            }
                                         )
-                                        Text(
-                                            text = ToolboxEngine.formatBytesReadable(folder.totalBytes),
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = barColor
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    if (hasSel) "Permanent Delete (${selectedFiles.size})" else "Permanent Delete",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (hasSel) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            },
+                                            enabled = hasSel,
+                                            onClick = {
+                                                actionMenuExpanded = false
+                                                onDeleteSelected(selectedFiles)
+                                                selectedPaths = emptySet()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Select All", fontSize = 13.sp) },
+                                            enabled = result.folders.isNotEmpty() || result.looseFiles.isNotEmpty(),
+                                            onClick = {
+                                                actionMenuExpanded = false
+                                                selectedPaths = (result.folders.map { it.path } + result.looseFiles.map { it.path }).toSet()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Clear Selection", fontSize = 13.sp) },
+                                            enabled = hasSel,
+                                            onClick = {
+                                                actionMenuExpanded = false
+                                                selectedPaths = emptySet()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Rescan", fontSize = 13.sp) },
+                                            onClick = {
+                                                actionMenuExpanded = false
+                                                onRescan()
+                                            }
                                         )
                                     }
-                                    Canvas(
+                                }
+                            }
+
+                            // Subfolders section (compact gaps, readable DPI sizes)
+                            if (result.folders.isNotEmpty()) {
+                                Text(
+                                    text = "Folders (${result.folders.size})",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp)
+                                )
+                                result.folders.forEachIndexed { idx, folder ->
+                                    val barColor = BAR_PALETTE[idx % BAR_PALETTE.size]
+                                    val isChecked = folder.path in selectedPaths
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (isChecked) barColor.copy(alpha = 0.14f)
+                                                else MaterialTheme.colorScheme.surfaceContainerLow
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (isChecked) barColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        drawRoundRect(
-                                            color = barColor.copy(alpha = 0.18f),
-                                            size = size,
-                                            cornerRadius = CornerRadius(4f, 4f)
-                                        )
-                                        drawRoundRect(
+                                        AnalyzerCheckBox(isChecked, barColor) { toggleSelect(folder.path) }
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onDrillDown(folder.path) },
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "📁 ${folder.name}",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = formatSmartSize(folder.totalBytes),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = barColor,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Canvas(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(5.dp)
+                                            ) {
+                                                drawRoundRect(
+                                                    color = barColor.copy(alpha = 0.20f),
+                                                    size = size,
+                                                    cornerRadius = CornerRadius(4f, 4f)
+                                                )
+                                                drawRoundRect(
+                                                    color = barColor,
+                                                    size = Size(
+                                                        (size.width * folder.percentOfVolume.coerceIn(0.02f, 1f)),
+                                                        size.height
+                                                    ),
+                                                    cornerRadius = CornerRadius(4f, 4f)
+                                                )
+                                            }
+                                            Text(
+                                                text = "${folder.fileCount} files · ${folder.folderCount} sub · ${String.format(Locale.US, "%.1f%%", folder.percentOfVolume * 100f)}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = "›",
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold,
                                             color = barColor,
-                                            size = Size(
-                                                (size.width * folder.percentOfVolume.coerceIn(0.02f, 1f)),
-                                                size.height
-                                            ),
-                                            cornerRadius = CornerRadius(4f, 4f)
+                                            modifier = Modifier
+                                                .clickable { onDrillDown(folder.path) }
+                                                .padding(horizontal = 4.dp)
                                         )
                                     }
-                                    Text(
-                                        text = "${folder.fileCount} files · ${folder.folderCount} sub · ${String.format(Locale.US, "%.1f%%", folder.percentOfVolume * 100f)}",
-                                        fontSize = 9.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
+                            }
+
+                            // Individual Files Inside This Folder
+                            if (result.looseFiles.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 Text(
-                                    text = "›",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = barColor,
-                                    modifier = Modifier
-                                        .clickable { onDrillDown(folder.path) }
-                                        .padding(horizontal = 4.dp)
+                                    text = "Files in this folder (${result.looseFiles.size})",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                result.looseFiles.forEach { fileItem ->
+                                    val isChecked = fileItem.path in selectedPaths
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (isChecked) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                                else MaterialTheme.colorScheme.surfaceContainerLow
+                                            )
+                                            .clickable { onOpenFile(File(fileItem.path)) }
+                                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        AnalyzerCheckBox(isChecked, MaterialTheme.colorScheme.primary) {
+                                            toggleSelect(fileItem.path)
+                                        }
+                                        Text("📄", fontSize = 15.sp)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = fileItem.name,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = formatSmartSize(fileItem.sizeBytes),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (result.folders.isEmpty() && result.looseFiles.isEmpty()) {
+                                Text(
+                                    text = "This folder is empty.",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 12.dp)
                                 )
                             }
                         }
                     }
+                }
 
-                    // Individual Files Inside This Folder (Fixes missing files bug!)
-                    if (result.looseFiles.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            text = "Files in this folder (${result.looseFiles.size})",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        result.looseFiles.forEach { fileItem ->
-                            val isChecked = fileItem.path in selectedPaths
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (isChecked) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                        else MaterialTheme.colorScheme.surfaceContainerLow
-                                    )
-                                    .clickable { onOpenFile(File(fileItem.path)) }
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                AnalyzerCheckBox(isChecked, MaterialTheme.colorScheme.primary) {
-                                    toggleSelect(fileItem.path)
-                                }
-                                Text("📄", fontSize = 13.sp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = fileItem.name,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = ToolboxEngine.formatBytesReadable(fileItem.sizeBytes),
-                                        fontSize = 9.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                // Compact Footer Actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = onDismiss) {
+                        Text("Close", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (!showVaultExtra) {
+                        OutlinedButton(enabled = !loading, onClick = onRescan) {
+                            Text("Rescan", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-
-                    if (result.folders.isEmpty() && result.looseFiles.isEmpty()) {
-                        Text(
-                            text = "This folder is empty.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                    }
                 }
-                }
-            }
-        },
-        confirmButton = {
-            if (!showVaultExtra) {
-                OutlinedButton(enabled = !loading, onClick = onRescan) {
-                    Text("Rescan")
-                }
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Close")
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -861,19 +917,19 @@ private fun AnalyzerCheckBox(
 ) {
     Box(
         modifier = Modifier
-            .size(20.dp)
+            .size(22.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (checked) tint else Color.Transparent)
             .border(
-                1.5.dp,
-                if (checked) tint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                1.6.dp,
+                if (checked) tint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                 RoundedCornerShape(6.dp)
             )
             .clickable(onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
         if (checked) {
-            Text("✓", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("✓", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
     }
 }
@@ -889,14 +945,14 @@ private fun AnalyzerTableCell(
     Box(
         modifier = modifier
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 9.dp, horizontal = 4.dp),
+            .padding(vertical = 10.dp, horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -909,7 +965,7 @@ private fun AnalyzerTableDivider() {
     Box(
         modifier = Modifier
             .width(1.dp)
-            .height(32.dp)
+            .height(34.dp)
             .background(MaterialTheme.colorScheme.outlineVariant)
     )
 }

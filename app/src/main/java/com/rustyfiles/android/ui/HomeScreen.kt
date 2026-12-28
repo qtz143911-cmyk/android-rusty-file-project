@@ -10,21 +10,27 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,13 +44,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rustyfiles.android.storage.CategoryScanSummary
 import com.rustyfiles.android.storage.MediaCategory
 import com.rustyfiles.android.storage.StorageVolumeInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.PI
@@ -76,17 +83,33 @@ fun HomeDashboardScreen(
         ?: primaryVolume
     val externalVol = volumes.firstOrNull { it.kind != com.rustyfiles.android.storage.VolumeKind.INTERNAL }
 
+    // Count items inside Download folder off the UI thread so the Downloads tile also shows real count
+    var downloadCount by remember(rootPath) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(rootPath) {
+        downloadCount = withContext(Dispatchers.IO) {
+            val dl = File(rootPath, "Download")
+            if (dl.exists() && dl.isDirectory) dl.listFiles()?.size ?: 0 else null
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFFDFF2FF), Color(0xFFEDF8FF), Color(0xFFD8EFFE))
+                )
+            )
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Side-by-side 50-50 Internal + External Storage cards with Used & Remaining
+        // Side-by-side 50-50 Internal + External Storage cards with identical height
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HomeStorageSplitCard(
@@ -98,11 +121,13 @@ fun HomeDashboardScreen(
                     trackColor = Color(0xFF112713),
                     accentColor = limeAccent,
                     labelColor = Color(0xFFC5E88D),
-                    mutedColor = Color(0xFF9EC09F),
+                    mutedColor = Color(0xFFCBE8CC),
                     onClick = {
                         if (internalVol != null) onOpenVolume(internalVol) else onOpenStorage()
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
 
                 if (externalVol != null) {
@@ -120,24 +145,28 @@ fun HomeDashboardScreen(
                         trackColor = Color(0xFF0A242E),
                         accentColor = Color(0xFF38BDF8),
                         labelColor = Color(0xFF7DD3FC),
-                        mutedColor = Color(0xFF93C5D6),
+                        mutedColor = Color(0xFFB8DFEC),
                         onClick = { onOpenVolume(externalVol) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 } else {
-                    // Placeholder card so External / SD Card slot is always visible on Home
+                    // Placeholder card in soft sky-slate so External / SD Card slot matches the light theme & height
                     HomeStorageSplitCard(
                         badge = "SD CARD",
                         volume = null,
                         isInternal = false,
-                        bgColor = MaterialTheme.colorScheme.surfaceContainer,
-                        circleColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        accentColor = Color(0xFF64748B),
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        bgColor = Color(0xFFCCE7FA),
+                        circleColor = Color(0xFFB8DDF7),
+                        trackColor = Color(0xFFAED4F2),
+                        accentColor = Color(0xFF0284C7),
+                        labelColor = Color(0xFF0C4A6E),
+                        mutedColor = Color(0xFF1E3A5F),
                         onClick = onOpenStorage,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
             }
@@ -153,7 +182,7 @@ fun HomeDashboardScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Canvas(modifier = Modifier.size(15.dp)) {
+                Canvas(modifier = Modifier.size(16.dp)) {
                     val w = size.width
                     val h = size.height
                     val bolt = Path().apply {
@@ -168,25 +197,25 @@ fun HomeDashboardScreen(
                     drawPath(
                         path = bolt,
                         color = textDark,
-                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
                 Spacer(Modifier.size(7.dp))
                 Text(
                     text = "Free up space",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
                     color = textDark
                 )
             }
         }
 
-        // Categories (compact 3-column colorful boxes with uniform height)
+        // Categories (soft light pastel 3-column boxes with bold dark labels & file counts)
         Text(
             text = "Categories",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+            fontSize = 19.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color(0xFF0F172A)
         )
 
         val categoryOrder = listOf(
@@ -199,15 +228,16 @@ fun HomeDashboardScreen(
             MediaCategory.APKS
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             val tiles: List<@Composable (Modifier) -> Unit> = buildList {
                 categoryOrder.forEach { cat ->
                     val count = scanSummary.stats[cat]?.count ?: 0L
+                    val countLabel = if (count == 1L) "1 file" else "$count files"
                     val (cardBg, cardBorder, badgeBg) = homeCategoryPalette(cat.name)
                     add { mod ->
                         ExpressiveCategoryTile(
                             title = cat.label,
-                            countText = count.toString(),
+                            countText = countLabel,
                             bgColor = badgeBg,
                             cardBg = cardBg,
                             cardBorder = cardBorder,
@@ -219,10 +249,15 @@ fun HomeDashboardScreen(
                     }
                 }
                 val (dlBg, dlBorder, dlBadge) = homeCategoryPalette("DOWNLOADS")
+                val dlCountLabel = when (val c = downloadCount) {
+                    null -> "Open folder"
+                    1 -> "1 item"
+                    else -> "$c items"
+                }
                 add { mod ->
                     ExpressiveCategoryTile(
                         title = "Downloads",
-                        countText = "Folder",
+                        countText = dlCountLabel,
                         bgColor = dlBadge,
                         cardBg = dlBg,
                         cardBorder = dlBorder,
@@ -239,11 +274,17 @@ fun HomeDashboardScreen(
 
             tiles.chunked(3).forEach { rowTiles ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     rowTiles.forEach { tile ->
-                        tile(Modifier.weight(1f))
+                        tile(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
                     }
                     repeat(3 - rowTiles.size) {
                         Spacer(Modifier.weight(1f))
@@ -252,7 +293,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -281,7 +322,7 @@ private fun HomeStorageSplitCard(
     )
     val usedPct = (targetRatio * 100f).toInt()
     val hasVolume = volume != null && total > 0L
-    val titleColor = if (hasVolume) Color.White else MaterialTheme.colorScheme.onSurface
+    val titleColor = if (hasVolume) Color.White else Color(0xFF0F172A)
 
     Box(
         modifier = modifier
@@ -299,77 +340,99 @@ private fun HomeStorageSplitCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .fillMaxHeight()
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = badge,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.8.sp,
-                    color = labelColor,
-                    maxLines = 1
-                )
-                if (hasVolume) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = "$usedPct%",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
+                        text = badge,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                        color = labelColor,
+                        maxLines = 1
                     )
+                    if (hasVolume) {
+                        Text(
+                            text = "$usedPct%",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accentColor
+                        )
+                    }
+                }
+
+                if (hasVolume) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = formatCompactGb(used),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = titleColor,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Used · of ${formatWholeGb(total)}",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = mutedColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Not inserted",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = titleColor,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (isInternal) "No storage detected" else "Insert external SD",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = mutedColor,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
-            if (hasVolume) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = formatCompactGb(used),
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = titleColor,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "Used • of ${formatWholeGb(total)}",
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = mutedColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            Spacer(Modifier.height(8.dp))
 
-                // Remaining / Free clearly highlighted
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(trackColor.copy(alpha = 0.65f))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                        .background(trackColor.copy(alpha = 0.72f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = "Free",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
                         color = mutedColor
                     )
                     Text(
-                        text = formatCompactGb(free),
-                        fontSize = 10.sp,
+                        text = if (hasVolume) formatCompactGb(free) else "—",
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = accentColor,
                         maxLines = 1
                     )
                 }
 
-                // Compact pill progress bar
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -380,66 +443,33 @@ private fun HomeStorageSplitCard(
                     val w = size.width
                     val radius = CornerRadius(h / 2f, h / 2f)
                     drawRoundRect(color = trackColor, size = size, cornerRadius = radius)
-                    val fillW = (w * animatedRatio.coerceIn(0f, 1f)).coerceAtLeast(if (used > 0L) h else 0f)
-                    if (fillW > 0f) {
-                        drawRoundRect(color = accentColor, size = Size(fillW, h), cornerRadius = radius)
+                    if (hasVolume) {
+                        val fillW = (w * animatedRatio.coerceIn(0f, 1f)).coerceAtLeast(if (used > 0L) h else 0f)
+                        if (fillW > 0f) {
+                            drawRoundRect(color = accentColor, size = Size(fillW, h), cornerRadius = radius)
+                        }
                     }
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Not inserted",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = titleColor.copy(alpha = 0.72f),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (isInternal) "No storage detected" else "Insert external SD",
-                        fontSize = 9.5.sp,
-                        color = mutedColor,
-                        maxLines = 1
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(trackColor.copy(alpha = 0.65f))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Free", fontSize = 9.sp, color = mutedColor)
-                    Text("—", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = mutedColor)
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(trackColor)
-                )
             }
         }
     }
 }
 
 private fun homeCategoryPalette(key: String): Triple<Color, Color, Color> = when (key) {
-    "IMAGES" -> Triple(Color(0xFF3E1430), Color(0xFFF472B6), Color(0xFFF9A8D4))
-    "VIDEOS" -> Triple(Color(0xFF3F1D14), Color(0xFFFB923C), Color(0xFFFDBA74))
-    "AUDIO" -> Triple(Color(0xFF281748), Color(0xFFA78BFA), Color(0xFFC4B5FD))
-    "DOCUMENTS" -> Triple(Color(0xFF102A4C), Color(0xFF60A5FA), Color(0xFF93C5FD))
-    "PDFS" -> Triple(Color(0xFF43131A), Color(0xFFFB7185), Color(0xFFFDA4AF))
-    "ARCHIVES" -> Triple(Color(0xFF3B2A0C), Color(0xFFFBBF24), Color(0xFFFCD34D))
-    "APKS" -> Triple(Color(0xFF0C3530), Color(0xFF2DD4BF), Color(0xFF5EEAD4))
-    else -> Triple(Color(0xFF0D2E42), Color(0xFF38BDF8), Color(0xFF7DD3FC)) // Downloads
+    "IMAGES" -> Triple(Color(0xFFFCE7F3), Color(0xFFF472B6), Color(0xFFF9A8D4))    // Soft Pink
+    "VIDEOS" -> Triple(Color(0xFFFFEDD5), Color(0xFFFB923C), Color(0xFFFDBA74))    // Soft Peach
+    "AUDIO" -> Triple(Color(0xFFEDE9FE), Color(0xFFA78BFA), Color(0xFFC4B5FD))     // Soft Lavender
+    "DOCUMENTS" -> Triple(Color(0xFFDBEAFE), Color(0xFF60A5FA), Color(0xFF93C5FD)) // Soft Sky Blue
+    "PDFS" -> Triple(Color(0xFFFFE4E6), Color(0xFFFB7185), Color(0xFFFDA4AF))      // Soft Coral
+    "ARCHIVES" -> Triple(Color(0xFFFEF3C7), Color(0xFFF59E0B), Color(0xFFFCD34D))  // Soft Amber
+    "APKS" -> Triple(Color(0xFFCCFBF1), Color(0xFF14B8A6), Color(0xFF5EEAD4))      // Soft Mint
+    else -> Triple(Color(0xFFE0F2FE), Color(0xFF0EA5E9), Color(0xFF7DD3FC))        // Soft Aasmani (Downloads)
 }
 
 @Composable
 private fun ExpressiveCategoryTile(
     title: String,
-    countText: String?,
+    countText: String,
     bgColor: Color,
     cardBg: Color,
     cardBorder: Color,
@@ -450,21 +480,21 @@ private fun ExpressiveCategoryTile(
 ) {
     Column(
         modifier = modifier
-            .height(98.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = 108.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(cardBg, cardBg.copy(alpha = 0.88f))
+                    colors = listOf(cardBg, Color.White.copy(alpha = 0.92f))
                 )
             )
-            .border(1.dp, cardBorder.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+            .border(1.2.dp, cardBorder.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
             .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 9.dp),
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(42.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -529,23 +559,33 @@ private fun ExpressiveCategoryTile(
                     }
                 }
             }
-            CategoryTileGlyph(key = iconKey, tint = Color(0xFF1A1E24))
+            CategoryTileGlyph(key = iconKey, tint = Color(0xFF0F172A))
         }
 
+        Spacer(Modifier.height(6.dp))
         Text(
             text = title,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color(0xFF0F172A),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (countText != null) {
+        Spacer(Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.80f))
+                .border(0.8.dp, cardBorder.copy(alpha = 0.55f), RoundedCornerShape(50))
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
             Text(
                 text = countText,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF0F172A),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
